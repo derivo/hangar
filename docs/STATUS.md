@@ -506,7 +506,8 @@ after a cold start`: a stored watched session restores with proxy variables
   `functions.test.ts` (`session.info` fields), UI tests of `ProjectPane`,
   `ProjectTree`, `App`. Not checked: flows under project and session and
   `flow.list` (step 4, no store yet), Windows and Linux locally (CI), both agents
-  through the proxy from a session, 200 % zoom by hand.
+  through the proxy from a session, 200 % zoom by hand. Review:
+  `docs/reviews/2026-11-30-proxy-sessions.md`.
 - **Server in operation, phase 12** (ADR 0029): `pnpm test:container` builds the
   production image and checks with Docker Desktop (Linux arm64): runs as uid
   1000, `/data` with mode 700, health check `healthy`, agent bay loaded, no

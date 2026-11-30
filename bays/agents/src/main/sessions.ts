@@ -650,7 +650,8 @@ export class SessionManager {
     const proxyEnv = this.deps.proxyEnv ?? (() => Promise.reject(new Error(t.noProxyBay)));
     (names.length ? resolve(names) : Promise.resolve({}))
       .then(async (values) => {
-        if (!watch) return { values };
+        // Closed or restarted meanwhile: a bind now would never be unbound.
+        if (!watch || !current()) return { values };
         const merged = this.merged(session, values);
         const inherited = Object.fromEntries(
           CA_VARS.filter((k) => merged[k] !== undefined).map((k) => [k, merged[k]!]),
@@ -749,17 +750,9 @@ export class SessionManager {
       HANGAR_MCP_URL: agent.mcpUrl,
       HANGAR_PROJECT: project.name,
       HANGAR_PORT_BASE: String(session.portBase),
-      // Last, so they win over process and session values (ADR 0049).
-      ...proxy?.env,
     };
-    // After the inherited entries, never over them; the env is built anew at each start.
-    let count = Number(result.GIT_CONFIG_COUNT) || 0;
-    for (const [key, value] of proxy?.gitConfig ?? []) {
-      result[`GIT_CONFIG_KEY_${count}`] = key;
-      result[`GIT_CONFIG_VALUE_${count}`] = value;
-      result.GIT_CONFIG_COUNT = String(++count);
-    }
-    return result;
+    // Last, so they win over process and session values (ADR 0049).
+    return withProxy(result, proxy);
   }
 
   private project(id: string): Project {
@@ -815,6 +808,37 @@ export function withCliPath(
   const separator = platform === 'win32' ? ';' : ':';
   result.PATH = path ? `${cliDir}${separator}${path}` : cliDir;
   return result;
+}
+
+/**
+ * Applies the answer of `proxy.env` over `env` (ADR 0049): its variables win, on Windows over
+ * every spelling of their names; `gitConfig` goes after the inherited `GIT_CONFIG_*` entries.
+ * `env` is built anew at each start, so a restart does not append twice.
+ */
+export function withProxy(
+  env: Record<string, string>,
+  proxy: ProxyAnswer | undefined,
+  platform: NodeJS.Platform = process.platform,
+): Record<string, string> {
+  if (!proxy) return env;
+  const same = (a: string, b: string) =>
+    platform === 'win32' ? a.toUpperCase() === b.toUpperCase() : a === b;
+  const answer = { ...proxy.env };
+  if (proxy.gitConfig?.length) {
+    // The last spelling is the one Windows keeps: the session's values come after the process's.
+    const countKey = Object.keys(env).findLast((key) => same(key, 'GIT_CONFIG_COUNT'));
+    let count = Number(countKey && env[countKey]) || 0;
+    for (const [key, value] of proxy.gitConfig) {
+      answer[`GIT_CONFIG_KEY_${count}`] = key;
+      answer[`GIT_CONFIG_VALUE_${count}`] = value;
+      answer.GIT_CONFIG_COUNT = String(++count);
+    }
+  }
+  const names = Object.keys(answer);
+  const result = Object.fromEntries(
+    Object.entries(env).filter(([key]) => !names.some((n) => same(n, key))),
+  );
+  return { ...result, ...answer };
 }
 
 /** `{ secret: "<name>" }` with a name the secrets bay accepts (ADR 0021). */

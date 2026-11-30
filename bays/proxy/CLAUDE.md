@@ -48,7 +48,11 @@ again from `inherited` and gets a new path only when its content changes.
 and `NO_PROXY=localhost,127.0.0.1,::1` in upper and lower case, the CA variables
 (`CERT_VARS` in `ca.ts`) pointing to the bundle and `GIT_HTTP_PROXY_AUTHMETHOD=basic`.
 On Windows `gitConfig` is `[['http.sslBackend', 'openssl']]`. A failed bind is not
-cached; the next shell start tries again.
+cached; the next shell start tries again. A cached port is bound again at every
+call (a no-op for a bound port), so a shell never starts for a listener the engine
+lost; an end waits for such a bind before it unbinds. A
+port bound, binding or unbinding is never handed out twice; the 60 s before reuse
+count from the end of the unbind.
 
 ## Addon protocol
 

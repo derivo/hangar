@@ -20,6 +20,7 @@ import {
   trimScrollback,
   validateEnv,
   withCliPath,
+  withProxy,
   type ManagerDeps,
 } from './sessions';
 import { gitEnv } from './git';
@@ -614,6 +615,18 @@ describe('sessions', () => {
       expect(deps.spawn.all[1]!.options.env.GIT_CONFIG_KEY_2).toBeUndefined();
     });
 
+    it('asks the proxy bay nothing for a session closed while its passwords were resolved', async () => {
+      deps.proxyEnv = vi.fn(async () => answer());
+      let resolve: (v: Record<string, string>) => void = () => {};
+      deps.resolveSecrets = vi.fn(() => new Promise<Record<string, string>>((r) => (resolve = r)));
+      const { manager, session } = await watched({ TOKEN: { secret: 'A' } });
+      await manager.closeSession(session.id);
+      resolve({ A: 'x' });
+      await new Promise((r) => setTimeout(r, 10));
+      expect(deps.proxyEnv).not.toHaveBeenCalled();
+      expect(deps.spawn.all).toHaveLength(0);
+    });
+
     it('takes the project default only for new sessions', async () => {
       deps.proxyEnv = vi.fn(async () => answer());
       const { manager, project, session } = await withSession();
@@ -796,6 +809,65 @@ describe('withCliPath', () => {
   it('on Windows merges PATH regardless of case into exactly one entry', () => {
     const env = withCliPath({ Path: 'C:\\Windows', HOME: 'h' }, 'C:\\Hangar\\bin', 'win32');
     expect(env).toEqual({ HOME: 'h', PATH: 'C:\\Hangar\\bin;C:\\Windows' });
+  });
+});
+
+describe('withProxy (ADR 0049)', () => {
+  const proxy = {
+    env: { HTTPS_PROXY: 'http://p', https_proxy: 'http://p', NO_PROXY: 'l', no_proxy: 'l' },
+    gitConfig: [['http.sslBackend', 'openssl']] as [string, string][],
+  };
+
+  it('drops inherited spellings of the proxy names on Windows, where names ignore case', () => {
+    const env = {
+      Https_Proxy: 'http://127.0.0.1:9',
+      No_Proxy: '*',
+      git_config_count: '1',
+      git_config_key_0: 'core.editor',
+      git_config_value_0: 'vi',
+      OTHER: 'x',
+    };
+    expect(withProxy(env, proxy, 'win32')).toEqual({
+      ...proxy.env,
+      OTHER: 'x',
+      git_config_key_0: 'core.editor',
+      git_config_value_0: 'vi',
+      GIT_CONFIG_COUNT: '2',
+      GIT_CONFIG_KEY_1: 'http.sslBackend',
+      GIT_CONFIG_VALUE_1: 'openssl',
+    });
+  });
+
+  it('counts from the last spelling of GIT_CONFIG_COUNT and replaces other spellings of what it writes', () => {
+    const env = {
+      GIT_CONFIG_COUNT: '1',
+      GIT_CONFIG_KEY_0: 'core.editor',
+      GIT_CONFIG_VALUE_0: 'vi',
+      // The session's spelling comes later and wins, as it does in Windows.
+      git_config_count: '2',
+      git_config_key_1: 'user.name',
+      git_config_value_1: 'Ada',
+      git_config_key_2: 'http.sslBackend',
+      git_config_value_2: 'schannel',
+    };
+    expect(withProxy(env, { env: {}, gitConfig: proxy.gitConfig }, 'win32')).toEqual({
+      GIT_CONFIG_KEY_0: 'core.editor',
+      GIT_CONFIG_VALUE_0: 'vi',
+      git_config_key_1: 'user.name',
+      git_config_value_1: 'Ada',
+      GIT_CONFIG_KEY_2: 'http.sslBackend',
+      GIT_CONFIG_VALUE_2: 'openssl',
+      GIT_CONFIG_COUNT: '3',
+    });
+  });
+
+  it('keeps other spellings elsewhere: they are other variables there', () => {
+    const env = { Https_Proxy: 'keep', https_proxy: 'old' };
+    expect(withProxy(env, { env: proxy.env }, 'linux')).toEqual({
+      ...proxy.env,
+      Https_Proxy: 'keep',
+    });
+    expect(withProxy(env, undefined, 'linux')).toBe(env);
   });
 });
 

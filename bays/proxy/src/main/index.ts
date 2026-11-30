@@ -111,17 +111,27 @@ export function createProxyBay(
       const sessions = new Sessions((target, args) => ctx.call(target, args), now);
       /** Port and password per `<origin>/<session id>`, bound or binding. */
       const ports = new Map<string, Promise<{ port: number; password: string }>>();
-      /** Ports unbound recently, with the time. */
+      /** Binds of a cached port still running, per key: an end waits for them. */
+      const rebinding = new Map<string, Promise<unknown>>();
+      /** Ports bound, binding or unbinding: never handed out twice. */
+      const taken = new Set<number>();
+      /** Ports unbound recently, with the time the unbind ended. */
       const freed = new Map<number, number>();
 
       const bind = async (): Promise<{ port: number; password: string }> => {
         for (;;) {
           const port = await pickPort();
           const at = freed.get(port);
-          if (at !== undefined && now() - at < REUSE_MS) continue;
+          if (taken.has(port) || (at !== undefined && now() - at < REUSE_MS)) continue;
           freed.delete(port);
+          taken.add(port);
           const password = randomBytes(16).toString('hex');
-          await current.listen(port, password);
+          try {
+            await current.listen(port, password);
+          } catch (e) {
+            taken.delete(port);
+            throw e;
+          }
           return { port, password };
         }
       };
@@ -138,7 +148,6 @@ export function createProxyBay(
         }
       };
       ctx.provide('proxy.status', status, { type: 'object', properties: {} });
-      // The UI shows the engine itself; the install hint comes with step 5.
       ctx.provide(
         'proxy.env',
         async (args, info): Promise<ProxyEnv> => {
@@ -146,13 +155,21 @@ export function createProxyBay(
           const { sessionId, inherited } = parseArgs(args);
           const key = `${origin}/${sessionId}`;
           let binding = ports.get(key);
+          let ready: Promise<unknown> = binding ?? Promise.resolve();
           if (!binding) {
             binding = bind();
             ports.set(key, binding);
             // A failed bind is not kept: the next shell start tries again.
             binding.catch(() => ports.get(key) === binding && ports.delete(key));
+          } else {
+            // The engine may have lost it since (failed, or a restart could not bind it
+            // again): bind it again, a no-op for a bound port, or fail with the reason.
+            // Registered before any await, so an end waits for it before it unbinds.
+            ready = binding.then(({ port, password }) => current.listen(port, password));
+            rebinding.set(key, Promise.all([rebinding.get(key), ready.catch(() => {})]));
           }
           const { port, password } = await binding;
+          await ready;
           void sessions.refresh(key, sessionId);
           const bundle = ca.bundle(sessionId, inherited);
           const url = `http://hangar:${password}@127.0.0.1:${port}`;
@@ -187,16 +204,21 @@ export function createProxyBay(
         if (!binding) return;
         ports.delete(key);
         sessions.end(key);
-        void binding.then(
-          ({ port }) => {
-            freed.set(port, now());
-            return current
+        const after = Promise.all([binding, rebinding.get(key)]);
+        rebinding.delete(key);
+        void after.then(
+          ([{ port }]) =>
+            current
               .unlisten(port)
-              .catch((e: Error) => console.warn(`[proxy] unlisten ${port}: ${e.message}`));
-          },
+              .catch((e: Error) => console.warn(`[proxy] unlisten ${port}: ${e.message}`))
+              .finally(() => {
+                taken.delete(port);
+                freed.set(port, now());
+              }),
           () => {},
         );
       });
+      // The UI shows the engine itself; the install hint comes with step 5.
       ctx.ui.handle('status', () => current.status());
       current.onStatus((s) => ctx.ui.send('status', s));
       ctx.settings.onChange(({ key }) => {

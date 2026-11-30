@@ -23,6 +23,8 @@ const REFRESH_MS = 5000;
 export class Sessions {
   private readonly entries = new Map<string, SessionEntry>();
   private readonly asked = new Map<string, number>();
+  /** Ended, also before the first answer arrived. */
+  private readonly ended = new Set<string>();
 
   constructor(
     private readonly call: (target: string, args: unknown) => Promise<unknown>,
@@ -37,12 +39,13 @@ export class Sessions {
     const last = this.asked.get(key);
     if (last !== undefined && this.now() - last < REFRESH_MS) return;
     this.asked.set(key, this.now());
-    if (this.entries.get(key)?.ended) return;
+    if (this.ended.has(key)) return;
     try {
       const info = (await this.call('dev.hangar.agents/session.info', {
         sessionId,
       })) as SessionInfo;
-      this.entries.set(key, { ...info, ended: false });
+      // An end that came while waiting stays.
+      this.entries.set(key, { ...info, ended: this.ended.has(key) });
     } catch (e) {
       // Other errors (agent bay restarting) keep the last values as they are.
       if ((e as Error).message === 'Unknown session') this.end(key);
@@ -50,6 +53,7 @@ export class Sessions {
   }
 
   end(key: string): void {
+    this.ended.add(key);
     const entry = this.entries.get(key);
     if (entry) entry.ended = true;
   }

@@ -54,6 +54,17 @@ describe('Sessions', () => {
     expect(sessions.get('k')).toMatchObject({ project: 'shop', name: 'Login', ended: true });
   });
 
+  it('keeps an end that comes while the agent bay is still answering, also before the first answer', async () => {
+    const { sessions, call } = setup();
+    let answer: (i: SessionInfo) => void = () => {};
+    call.mockImplementationOnce(() => new Promise<SessionInfo>((r) => (answer = r)));
+    const pending = sessions.refresh('k', 's1');
+    sessions.end('k');
+    answer(info('Login'));
+    await pending;
+    expect(sessions.get('k')).toMatchObject({ name: 'Login', ended: true });
+  });
+
   it('marks a session the agent bay does not know as ended and ignores other errors', async () => {
     const { sessions, answer, tick } = setup();
     await sessions.refresh('k', 's1');

@@ -29,7 +29,10 @@ function fakeEngine() {
     start: vi.fn(),
     stop: vi.fn(async () => {}),
     restart: vi.fn(async () => {}),
-    listen: vi.fn(async (_port: number, _password: string) => {}),
+    // Like the real engine: the first listen starts it.
+    listen: vi.fn(async (_port: number, _password: string) => {
+      current = status('running');
+    }),
     unlisten: vi.fn(async (_port: number) => {}),
     setCapture: vi.fn(),
     ignore: vi.fn(),
@@ -197,7 +200,8 @@ describe('proxy.env (ADR 0049, step 3)', () => {
       sessionId: 's1',
       inherited: { NODE_EXTRA_CA_CERTS: company },
     });
-    expect(engine.listen).toHaveBeenCalledTimes(1);
+    // Every call makes sure the listener is there, always with the same port and password.
+    expect(new Set(engine.listen.mock.calls.map((c) => c.join()))).toHaveProperty('size', 1);
     expect(other.env.HTTPS_PROXY).toBe(first.env.HTTPS_PROXY);
     expect(other.bundle).not.toBe(first.bundle);
     expect(readFileSync(other.bundle, 'utf8')).toContain('COMPANY');
@@ -208,7 +212,70 @@ describe('proxy.env (ADR 0049, step 3)', () => {
       proxyEnv(ctx, { sessionId: 's2', inherited: {} }),
     ]);
     expect(a.env.HTTPS_PROXY).toBe(b.env.HTTPS_PROXY);
-    expect(engine.listen).toHaveBeenCalledTimes(2);
+    expect(new Set(engine.listen.mock.calls.map((c) => c.join()))).toHaveProperty('size', 2);
+  });
+
+  it('binds a cached port again at every call, and fails with the reason of the engine', async () => {
+    const { bay, ctx, engine } = setup();
+    await bay.activate(ctx);
+    const first = await proxyEnv(ctx, { sessionId: 's1', inherited: {} });
+    // The engine lost the listener (failed, or a restart could not bind it again).
+    engine.listen.mockRejectedValueOnce(new Error('mitmdump not found'));
+    await expect(proxyEnv(ctx, { sessionId: 's1', inherited: {} })).rejects.toThrow(
+      'mitmdump not found',
+    );
+    const again = await proxyEnv(ctx, { sessionId: 's1', inherited: {} });
+    expect(again.env.HTTPS_PROXY).toBe(first.env.HTTPS_PROXY);
+    expect(engine.listen).toHaveBeenCalledTimes(3);
+    expect(engine.listen.mock.calls[2]).toEqual(engine.listen.mock.calls[0]);
+  });
+
+  it('unbinds an ended session only after a bind still running for it', async () => {
+    const { bay, ctx, engine } = setup();
+    await bay.activate(ctx);
+    await proxyEnv(ctx, { sessionId: 's1', inherited: {} });
+    let bound = () => {};
+    engine.listen.mockImplementationOnce(() => new Promise<void>((r) => (bound = r)));
+    const pending = proxyEnv(ctx, { sessionId: 's1', inherited: {} });
+    await vi.waitFor(() => expect(engine.listen).toHaveBeenCalledTimes(2));
+    ended(ctx)({ bayId: 'dev.hangar.agents', sessionId: 's1' });
+    await new Promise((r) => setTimeout(r, 10));
+    expect(engine.unlisten).not.toHaveBeenCalled();
+    bound();
+    await pending;
+    await vi.waitFor(() => expect(engine.unlisten).toHaveBeenCalledTimes(1));
+  });
+
+  it('also waits for a bind again that still waits for the first one', async () => {
+    const { bay, ctx, engine } = setup();
+    await bay.activate(ctx);
+    let bound = () => {};
+    engine.listen.mockImplementationOnce(() => new Promise<void>((r) => (bound = r)));
+    const first = proxyEnv(ctx, { sessionId: 's1', inherited: {} });
+    await vi.waitFor(() => expect(engine.listen).toHaveBeenCalledTimes(1));
+    let rebound = () => {};
+    engine.listen.mockImplementationOnce(() => new Promise<void>((r) => (rebound = r)));
+    const second = proxyEnv(ctx, { sessionId: 's1', inherited: {} });
+    ended(ctx)({ bayId: 'dev.hangar.agents', sessionId: 's1' });
+    bound();
+    await first;
+    await vi.waitFor(() => expect(engine.listen).toHaveBeenCalledTimes(2));
+    await new Promise((r) => setTimeout(r, 10));
+    expect(engine.unlisten).not.toHaveBeenCalled();
+    rebound();
+    await second;
+    await vi.waitFor(() => expect(engine.unlisten).toHaveBeenCalledTimes(1));
+  });
+
+  it('never hands one port to two sessions binding at the same time', async () => {
+    const ports = [50_001, 50_001, 50_002];
+    const { bay, ctx } = setup({ pickPort: async () => ports.shift()! });
+    await bay.activate(ctx);
+    const [a, b] = await Promise.all([
+      proxyEnv(ctx, { sessionId: 's1', inherited: {} }),
+      proxyEnv(ctx, { sessionId: 's2', inherited: {} }),
+    ]);
+    expect(new URL(a.env.HTTPS_PROXY!).port).not.toBe(new URL(b.env.HTTPS_PROXY!).port);
   });
 
   it('adds the Git backend on Windows', async () => {
@@ -220,7 +287,7 @@ describe('proxy.env (ADR 0049, step 3)', () => {
 
   it('unbinds an ended session and does not reuse its port within 60 s', async () => {
     let clock = 1_000_000;
-    const ports = [50_001, 50_001, 50_001, 50_002, 50_001];
+    const ports = [50_001, 50_001, 50_001, 50_002];
     const { bay, ctx, engine } = setup({
       now: () => clock,
       pickPort: async () => ports.shift()!,
@@ -235,16 +302,27 @@ describe('proxy.env (ADR 0049, step 3)', () => {
     await vi.waitFor(() => expect(engine.unlisten).toHaveBeenCalledWith(50_001));
     const next = await proxyEnv(ctx, { sessionId: 's2', inherited: {} });
     expect(next.env.HTTPS_PROXY).toContain(':50002');
+    // The 60 s count from the end of the unbind, not its start.
+    let unbound = () => {};
+    engine.unlisten.mockImplementationOnce(() => new Promise<void>((r) => (unbound = r)));
     ended(ctx)({ bayId: 'dev.hangar.agents', sessionId: 's2' });
     await vi.waitFor(() => expect(engine.unlisten).toHaveBeenCalledTimes(2));
-    clock += 60_000;
-    const later = await proxyEnv(ctx, { sessionId: 's3', inherited: {} });
-    expect(later.env.HTTPS_PROXY).toContain(':50001');
+    clock += 2000;
+    unbound();
+    await new Promise((r) => setTimeout(r, 10));
+    clock += 59_000;
+    ports.push(50_002, 50_003);
+    const blocked = await proxyEnv(ctx, { sessionId: 's3', inherited: {} });
+    expect(blocked.env.HTTPS_PROXY).toContain(':50003');
+    clock += 1000;
+    ports.push(50_002);
+    const later = await proxyEnv(ctx, { sessionId: 's4', inherited: {} });
+    expect(later.env.HTTPS_PROXY).toContain(':50002');
     // An unbind that fails is logged, not thrown.
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
     engine.unlisten.mockRejectedValueOnce(new Error('gone'));
-    ended(ctx)({ bayId: 'dev.hangar.agents', sessionId: 's3' });
-    await vi.waitFor(() => expect(warn).toHaveBeenCalledWith('[proxy] unlisten 50001: gone'));
+    ended(ctx)({ bayId: 'dev.hangar.agents', sessionId: 's4' });
+    await vi.waitFor(() => expect(warn).toHaveBeenCalledWith('[proxy] unlisten 50002: gone'));
     warn.mockRestore();
   });
 
