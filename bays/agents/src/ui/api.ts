@@ -37,6 +37,10 @@ export function agentsApi(hangar: HangarUiApi) {
     secrets: () => hangar.invoke<{ name: string; description: string }[] | null>('secrets'),
     setProjectShared: (id: string, shared: boolean) =>
       hangar.invoke<void>('project.setShared', id, shared),
+    setProjectWatchTraffic: (id: string, on: boolean) =>
+      hangar.invoke<void>('project.setWatchTraffic', id, on),
+    /** State of the proxy engine; `null` without the proxy bay (ADR 0049). */
+    proxyStatus: () => hangar.invoke<{ state: string; reason: string | null } | null>('proxy'),
     /** Projects other instances share (ADR 0030). */
     remote: () => hangar.invoke<RemoteProject[]>('remote'),
     onRemote: (l: (p: RemoteProject[]) => void) =>
@@ -51,6 +55,7 @@ export function agentsApi(hangar: HangarUiApi) {
         env?: Record<string, EnvValue>;
         color?: TabColor | null;
         copyOnSelect?: boolean;
+        watchTraffic?: boolean;
       },
     ) => hangar.invoke<void>('session.update', id, patch),
     input: (id: string, data: string) => hangar.invoke<void>('session.input', id, data),

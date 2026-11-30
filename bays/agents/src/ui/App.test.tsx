@@ -35,7 +35,7 @@ function setup(
   initial: StateView = withProject,
   current?: string,
   server?: string,
-  over: Partial<Record<'state' | 'remote' | 'quota', () => Promise<never>>> = {},
+  over: Partial<Record<'state' | 'remote' | 'quota' | 'proxyStatus', () => Promise<unknown>>> = {},
 ) {
   let pushState: (s: StateView) => void = () => {};
   let pushWindows: (keys: string[]) => void = () => {};
@@ -53,6 +53,7 @@ function setup(
     deleteBranch: vi.fn(async () => {}),
     setProjectEnv: vi.fn(async () => {}),
     secrets: vi.fn(async () => []),
+    proxyStatus: vi.fn(async () => ({ state: 'stopped', reason: null })),
     createSession: vi.fn(async () => session),
     closeSession: vi.fn(),
     restart: vi.fn(),
@@ -193,6 +194,31 @@ describe('agents App', () => {
     vi.spyOn(window, 'confirm').mockReturnValueOnce(true);
     await userEvent.click(screen.getByRole('button', { name: 'Projekt entfernen' }));
     expect(api.removeProject).toHaveBeenCalledWith('p1');
+  });
+
+  it('disables switching on watching traffic with the reason the proxy bay gives (ADR 0049)', async () => {
+    const proxyStatus = vi
+      .fn()
+      .mockResolvedValueOnce({ state: 'missing', reason: 'mitmdump not found' })
+      .mockResolvedValueOnce(null)
+      .mockRejectedValueOnce(new Error('offline'))
+      .mockResolvedValue({ state: 'running', reason: null });
+    setup(withProject, undefined, undefined, { proxyStatus });
+    await userEvent.click(await screen.findByRole('button', { name: /^shop/ }));
+    const box = await screen.findByRole('checkbox', { name: 'Verkehr beobachten' });
+    await waitFor(() =>
+      expect(box).toHaveAccessibleDescription(/Einschalten nicht möglich: mitmdump not found/),
+    );
+    // Asked again when the window gets the focus, e.g. after installing mitmproxy.
+    fireEvent.focus(window);
+    await waitFor(() =>
+      expect(box).toHaveAccessibleDescription(/Einschalten nicht möglich: keine Proxy-Bay/),
+    );
+    fireEvent.focus(window);
+    await waitFor(() => expect(proxyStatus).toHaveBeenCalledTimes(3));
+    expect(box).toHaveAttribute('aria-disabled', 'true');
+    fireEvent.focus(window);
+    await waitFor(() => expect(box).not.toHaveAttribute('aria-disabled'));
   });
 
   it('moves projects from the overview and by dragging in the tree', async () => {
@@ -570,7 +596,7 @@ describe('agents App', () => {
     const withSession = { ...withProject, sessions: [{ ...session, description: 'Login' }] };
     const choose = async (
       label: string | RegExp,
-      role: 'menuitem' | 'menuitemradio' = 'menuitem',
+      role: 'menuitem' | 'menuitemradio' | 'menuitemcheckbox' = 'menuitem',
     ) => {
       fireEvent.contextMenu(await screen.findByTestId('session-s1'), { clientX: 5, clientY: 5 });
       await userEvent.click(screen.getByRole(role, { name: label }));
@@ -582,6 +608,8 @@ describe('agents App', () => {
       expect(api.restart).toHaveBeenCalledWith('s1');
       await choose('Blau', 'menuitemradio');
       expect(api.update).toHaveBeenCalledWith('s1', { color: 'blue' });
+      await choose('Verkehr beobachten – ab dem nächsten Start', 'menuitemcheckbox');
+      expect(api.update).toHaveBeenCalledWith('s1', { watchTraffic: true });
       await choose('In eigenem Fenster öffnen');
       expect(api.windows.open).toHaveBeenCalledWith('s1', 'Login – shop');
       const confirm = vi.spyOn(window, 'confirm').mockReturnValueOnce(false);

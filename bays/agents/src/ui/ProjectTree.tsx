@@ -20,7 +20,8 @@ export type SessionAction =
   | 'copyPath'
   | 'restart'
   | 'close'
-  | { color: TabColor | null };
+  | { color: TabColor | null }
+  | { watchTraffic: boolean };
 
 const COLLAPSED = 'treeCollapsed';
 const COLLAPSED_PROJECTS = 'collapsedProjects';
@@ -41,6 +42,8 @@ interface Props {
   onSessionAction(sessionId: string, action: SessionAction): void;
   /** Sessions in a window of their own: the menu offers to dock them. */
   undocked?: string[];
+  /** Why watching traffic cannot be switched on (no proxy bay or engine); unset: it can. */
+  proxyBlock?: string;
   /** Projects other instances share (ADR 0030); not shown while collapsed. */
   remote?: RemoteProject[];
 }
@@ -143,6 +146,7 @@ export function ProjectTree(props: Props) {
       ({ kind: 'item', label, onSelect, ...more }) as MenuEntry;
     // A session in its own window has these forms there; this window cannot reach them.
     const away = { disabled: props.undocked?.includes(s.id) };
+    const watching = s.watchTraffic === true;
     return [
       item(t.menu.describe, act('describe'), away),
       {
@@ -164,6 +168,20 @@ export function ProjectTree(props: Props) {
       item(t.menu.job, act('job'), away),
       item(t.menu.env, act('env'), away),
       item(t.menu.copyPath, act('copyPath')),
+      {
+        kind: 'check',
+        label: t.menu.watch,
+        checked: watching,
+        onSelect: act({ watchTraffic: !watching }),
+        // Switching off always works, so a session blocked by the proxy can start again.
+        disabled: !watching && props.proxyBlock !== undefined,
+        description:
+          !watching && props.proxyBlock
+            ? props.proxyBlock
+            : watching !== (s.watchActive === true)
+              ? t.watchNextStart
+              : undefined,
+      },
       { kind: 'separator' },
       item(t.menu.restart, act('restart')),
       item(t.menu.close, act('close'), { danger: true }),

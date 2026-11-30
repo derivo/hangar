@@ -487,6 +487,26 @@ test:linux-server`) and its setup over SSH (`pnpm test:linux-setup`, ADR
   limits, the copy of the addon in the packaged app (CI step
   `scripts/check-proxy-addon.mjs` loads it from `app.asar`). Review:
   `docs/reviews/2026-11-25-proxy-engine.md`.
+- **Proxy bay, sessions through the proxy** (ADR 0049, step 3, 2026-11-30):
+  `e2e/proxy.spec.ts` with a real `mitmdump` 12.3.1 on macOS: "Verkehr beobachten"
+  switched on in the project overview by keyboard, a new session's `curl` reaches
+  a `127.0.0.1` test server whose CA only mitmproxy trusts, over the proxy's port
+  (`%{remote_port}`), the server sees no `Proxy-Authorization`; a request to
+  `$HANGAR_MCP_URL` goes to its own port; the context menu entry switches off by
+  keyboard and then says "gilt ab dem nächsten Start"; axe light and dark 0
+  findings on the overview and the open menu. Server test `watched sessions
+after a cold start`: a stored watched session restores with proxy variables
+  (fake engine and terminal). Unit: proxy bay `index.test.ts` ("proxy.env":
+  bind before answer, same port again, new bundle path with other certificates
+  and the old file unchanged, Windows `gitConfig`, unbind, 60 s before reuse,
+  origin keys, callers, `missing`), `sessions.test.ts`; agent bay
+  `sessions.test.ts` ("watching traffic": override of inherited `https_proxy` and
+  `no_proxy=*`, no call when unwatched, failure blocks the start, last answer
+  counts, `GIT_CONFIG_*` appended also on a restart, switched off it starts),
+  `functions.test.ts` (`session.info` fields), UI tests of `ProjectPane`,
+  `ProjectTree`, `App`. Not checked: flows under project and session and
+  `flow.list` (step 4, no store yet), Windows and Linux locally (CI), both agents
+  through the proxy from a session, 200 % zoom by hand.
 - **Server in operation, phase 12** (ADR 0029): `pnpm test:container` builds the
   production image and checks with Docker Desktop (Linux arm64): runs as uid
   1000, `/data` with mode 700, health check `healthy`, agent bay loaded, no

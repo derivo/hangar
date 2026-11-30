@@ -369,6 +369,45 @@ describe('ProjectTree', () => {
       expect(screen.getAllByRole('menuitemradio')).toHaveLength(9);
     });
 
+    it('switches watching traffic for the next start; switching on needs the proxy (ADR 0049)', async () => {
+      const props = renderTree({
+        state: {
+          ...state,
+          sessions: [
+            session({ id: 's1', watchTraffic: true, watchActive: false }),
+            ...state.sessions.slice(1),
+          ],
+        },
+        proxyBlock: 'Einschalten nicht möglich: keine Proxy-Bay',
+      });
+      open('s1');
+      const on = screen.getByRole('menuitemcheckbox', {
+        name: 'Verkehr beobachten – ab dem nächsten Start',
+      });
+      expect(on).toHaveAttribute('aria-checked', 'true');
+      // Switching off always works; the wish differs from the running shell.
+      expect(on).not.toHaveAttribute('aria-disabled');
+      expect(on).toHaveAccessibleDescription('gilt ab dem nächsten Start');
+      await userEvent.click(on);
+      expect(props.onSessionAction).toHaveBeenLastCalledWith('s1', { watchTraffic: false });
+      open('s2');
+      const off = screen.getByRole('menuitemcheckbox', {
+        name: 'Verkehr beobachten – ab dem nächsten Start',
+      });
+      expect(off).toHaveAttribute('aria-checked', 'false');
+      expect(off).toHaveAttribute('aria-disabled', 'true');
+      expect(off).toHaveAccessibleDescription('Einschalten nicht möglich: keine Proxy-Bay');
+      await userEvent.click(off);
+      expect(props.onSessionAction).toHaveBeenCalledTimes(1);
+      // With the proxy there: on, by keyboard.
+      cleanup();
+      const next = renderTree();
+      open('s2');
+      screen.getByRole('menuitemcheckbox').focus();
+      await userEvent.keyboard('{Enter}');
+      expect(next.onSessionAction).toHaveBeenLastCalledWith('s2', { watchTraffic: true });
+    });
+
     it('moves the session within its project, never past the ends', async () => {
       const props = renderTree();
       open('s2');

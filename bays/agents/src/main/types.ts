@@ -16,6 +16,8 @@ export interface Project {
   env?: Record<string, EnvValue>;
   /** Sessions shown to the other instances of the workspaces (ADR 0030); absent: not shared. */
   shared?: boolean;
+  /** New sessions are watched by the proxy bay (ADR 0049); absent: not watched. */
+  watchTraffic?: boolean;
 }
 
 /** Git state of a session's worktree; `null` where it cannot be read. */
@@ -84,6 +86,8 @@ export interface SessionRecord {
   copyOnSelect?: boolean;
   /** Work another session or instance handed over to this one (ADR 0031). */
   handover?: Handover;
+  /** The shell starts through the proxy bay (ADR 0049); applies from the next start. */
+  watchTraffic?: boolean;
 }
 
 /** A handover: text and Git references only, never files (ADR 0031). */
@@ -117,6 +121,8 @@ export interface SessionView extends SessionRecord {
   running: boolean;
   /** AI agent running in the shell, if one is recognised (ADR 0045). */
   agent?: AgentKind;
+  /** The running shell got the proxy variables (ADR 0049). */
+  watchActive?: boolean;
 }
 
 export interface StateView {

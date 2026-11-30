@@ -81,6 +81,26 @@ export function App({ api, terminals }: Props) {
     api.remote().then(setRemote, () => {});
     return api.onRemote(setRemote);
   }, [api]);
+  // Why watching traffic cannot be switched on; asked again when the window gets the focus,
+  // e.g. after mitmproxy was installed (ADR 0049).
+  const [proxyBlock, setProxyBlock] = useState<string>();
+  useEffect(() => {
+    const ask = () =>
+      api.proxyStatus().then(
+        (s) =>
+          setProxyBlock(
+            !s
+              ? t.watchNoProxy
+              : s.state === 'missing' || s.state === 'failed'
+                ? t.watchBlocked(s.reason ?? s.state)
+                : undefined,
+          ),
+        () => setProxyBlock(t.watchNoProxy),
+      );
+    void ask();
+    window.addEventListener('focus', ask);
+    return () => window.removeEventListener('focus', ask);
+  }, [api]);
   const [pathForm, setPathForm] = useState(false);
   // What the context menu asked a pane to show; a new object each time, so it repeats.
   const [request, setRequest] = useState<PaneRequest>();
@@ -230,6 +250,7 @@ export function App({ api, terminals }: Props) {
         onSessionAction={sessionAction}
         undocked={undocked}
         remote={remote}
+        proxyBlock={proxyBlock}
       />
       <main className="main">
         {errorBox}
@@ -250,6 +271,7 @@ export function App({ api, terminals }: Props) {
             run={run}
             onOpenSession={select}
             onMoveSession={moveSession}
+            proxyBlock={proxyBlock}
             onCreateSession={() => createSession(project.id)}
             onMoveUp={index > 0 ? () => moveProject(project.id, index - 1) : undefined}
             onMoveDown={

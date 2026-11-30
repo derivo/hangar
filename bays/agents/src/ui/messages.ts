@@ -70,6 +70,12 @@ const de = {
   share: 'In Workspaces teilen',
   shareHint:
     'Andere Instanzen deiner Workspaces sehen die Sessions dieses Projekts mit Branch, Beschreibung und Status.',
+  watchTraffic: 'Verkehr beobachten',
+  watchTrafficHint:
+    'Neue Sessions dieses Projekts laufen über die Proxy-Bay, die ihre Anfragen zeigt.',
+  watchNextStart: 'gilt ab dem nächsten Start',
+  watchNoProxy: 'Einschalten nicht möglich: keine Proxy-Bay',
+  watchBlocked: (reason: string) => `Einschalten nicht möglich: ${reason}`,
   remote: 'Andere Instanzen',
   remoteOrigin: (project: string, instance: string, workspace: string) =>
     `${project} – ${instance} (${workspace})`,
@@ -106,6 +112,7 @@ const de = {
     copyPath: 'Pfad kopieren',
     restart: 'Shell neu starten',
     close: 'Session schließen…',
+    watch: 'Verkehr beobachten – ab dem nächsten Start',
   },
   description: 'Beschreibung',
   envVars: 'Umgebungsvariablen',
@@ -227,6 +234,12 @@ const en: typeof de = {
   share: 'Share in workspaces',
   shareHint:
     'Other instances in your workspaces see this project’s sessions with branch, description and status.',
+  watchTraffic: 'Watch traffic',
+  watchTrafficHint:
+    'New sessions of this project go through the proxy bay, which shows their requests.',
+  watchNextStart: 'applies at the next start',
+  watchNoProxy: 'Cannot switch on: no proxy bay',
+  watchBlocked: (reason) => `Cannot switch on: ${reason}`,
   remote: 'Other instances',
   remoteOrigin: (project: string, instance: string, workspace: string) =>
     `${project} – ${instance} (${workspace})`,
@@ -260,6 +273,7 @@ const en: typeof de = {
     copyPath: 'Copy path',
     restart: 'Restart shell',
     close: 'Close session…',
+    watch: 'Watch traffic – from the next start',
   },
   description: 'Description',
   envVars: 'Environment variables',

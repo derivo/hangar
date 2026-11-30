@@ -491,6 +491,142 @@ describe('sessions', () => {
     });
   });
 
+  describe('watching traffic through the proxy bay (ADR 0049)', () => {
+    const URL_A = 'http://hangar:pw@127.0.0.1:50001';
+    const answer = (url = URL_A, gitConfig?: [string, string][]) => ({
+      env: { HTTPS_PROXY: url, https_proxy: url, NO_PROXY: 'localhost', no_proxy: 'localhost' },
+      ...(gitConfig && { gitConfig }),
+    });
+    /** A project whose new sessions are watched. */
+    async function watched(env: Record<string, EnvValue> = {}) {
+      const manager = new SessionManager(deps);
+      const project = await manager.addProject(repo);
+      manager.setProjectWatchTraffic(project.id, true);
+      const session = await manager.createSession(project.id, env);
+      return { manager, project, session };
+    }
+
+    it('starts a watched shell with the proxy variables over process and session values', async () => {
+      deps.proxyEnv = vi.fn(async () => answer());
+      vi.stubEnv('https_proxy', 'http://127.0.0.1:9');
+      vi.stubEnv('no_proxy', '*');
+      try {
+        const { manager, session } = await watched({
+          HTTPS_PROXY: 'http://elsewhere:1',
+          NODE_EXTRA_CA_CERTS: '/company.pem',
+        });
+        expect(session.watchTraffic).toBe(true);
+        await vi.waitFor(() => expect(deps.spawn.all).toHaveLength(1));
+        expect(deps.proxyEnv).toHaveBeenCalledWith(session.id, {
+          NODE_EXTRA_CA_CERTS: '/company.pem',
+        });
+        expect(deps.spawn.all[0]!.options.env).toMatchObject({
+          HTTPS_PROXY: URL_A,
+          https_proxy: URL_A,
+          no_proxy: 'localhost',
+          HANGAR_TOKEN: `token-${session.id}`,
+        });
+        expect(manager.view().sessions[0]).toMatchObject({ watchTraffic: true, watchActive: true });
+        const state = JSON.parse(readFileSync(join(deps.dataDir, 'state.json'), 'utf8'));
+        expect(state.projects[0].watchTraffic).toBe(true);
+        expect(state.sessions[0].watchTraffic).toBe(true);
+      } finally {
+        vi.unstubAllEnvs();
+      }
+    });
+
+    it('calls nothing for an unwatched session', async () => {
+      deps.proxyEnv = vi.fn(async () => answer());
+      const { manager } = await withSession();
+      expect(deps.spawn.all).toHaveLength(1);
+      expect(deps.proxyEnv).not.toHaveBeenCalled();
+      expect(deps.spawn.all[0]!.options.env.HTTPS_PROXY).toBe(process.env.HTTPS_PROXY);
+      expect(manager.view().sessions[0]!.watchActive).toBe(false);
+    });
+
+    it('starts no shell when the proxy bay fails; switched off, the session starts unwatched', async () => {
+      deps.proxyEnv = vi.fn(async () => {
+        throw new Error('mitmdump not found');
+      });
+      const { manager, session } = await watched();
+      await vi.waitFor(() =>
+        expect(deps.emit).toHaveBeenCalledWith('session.exit', { id: session.id, exitCode: -1 }),
+      );
+      expect(deps.spawn.all).toHaveLength(0);
+      expect(manager.buffer(session.id)).toContain('Shell nicht gestartet: mitmdump not found');
+      // Switching off applies at the next start and does not restart by itself.
+      manager.update(session.id, { watchTraffic: false });
+      expect(deps.spawn.all).toHaveLength(0);
+      expect(() => manager.update(session.id, { watchTraffic: 'ja' as never })).toThrow(
+        'watchTraffic must be true or false',
+      );
+      manager.restart(session.id);
+      expect(deps.spawn.all).toHaveLength(1);
+      expect(deps.proxyEnv).toHaveBeenCalledTimes(1);
+      // Without the proxy bay at all: the reason instead of a hang.
+      deps.proxyEnv = undefined;
+      manager.update(session.id, { watchTraffic: true });
+      manager.restart(session.id);
+      await vi.waitFor(() =>
+        expect(manager.buffer(session.id)).toContain(
+          'Shell nicht gestartet: Proxy nicht erreichbar',
+        ),
+      );
+    });
+
+    it('waits for passwords and proxy; only the answer of the last start counts', async () => {
+      const answers: ((a: ReturnType<typeof answer>) => void)[] = [];
+      deps.proxyEnv = vi.fn(() => new Promise<ReturnType<typeof answer>>((r) => answers.push(r)));
+      deps.resolveSecrets = vi.fn(async () => ({ A: '/secret-ca.pem' }));
+      const { manager, session } = await watched({ SSL_CERT_FILE: { secret: 'A' } });
+      await vi.waitFor(() => expect(answers).toHaveLength(1));
+      // The inherited certificates include resolved passwords.
+      expect(deps.proxyEnv).toHaveBeenCalledWith(session.id, { SSL_CERT_FILE: '/secret-ca.pem' });
+      manager.restart(session.id);
+      await vi.waitFor(() => expect(answers).toHaveLength(2));
+      answers[1]!(answer('http://hangar:new@127.0.0.1:50001'));
+      answers[0]!(answer('http://hangar:old@127.0.0.1:50001'));
+      await vi.waitFor(() => expect(deps.spawn.all).toHaveLength(1));
+      await new Promise((r) => setTimeout(r, 10));
+      expect(deps.spawn.all).toHaveLength(1);
+      expect(deps.spawn.all[0]!.options.env.HTTPS_PROXY).toBe('http://hangar:new@127.0.0.1:50001');
+    });
+
+    it('appends the Git entries of the answer after inherited ones, also on a restart', async () => {
+      deps.proxyEnv = vi.fn(async () => answer(URL_A, [['http.sslBackend', 'openssl']]));
+      const { manager, session } = await watched({
+        GIT_CONFIG_COUNT: '1',
+        GIT_CONFIG_KEY_0: 'core.editor',
+        GIT_CONFIG_VALUE_0: 'vi',
+      });
+      const git = {
+        GIT_CONFIG_COUNT: '2',
+        GIT_CONFIG_KEY_0: 'core.editor',
+        GIT_CONFIG_VALUE_0: 'vi',
+        GIT_CONFIG_KEY_1: 'http.sslBackend',
+        GIT_CONFIG_VALUE_1: 'openssl',
+      };
+      await vi.waitFor(() => expect(deps.spawn.all).toHaveLength(1));
+      expect(deps.spawn.all[0]!.options.env).toMatchObject(git);
+      manager.restart(session.id);
+      await vi.waitFor(() => expect(deps.spawn.all).toHaveLength(2));
+      expect(deps.spawn.all[1]!.options.env).toMatchObject(git);
+      expect(deps.spawn.all[1]!.options.env.GIT_CONFIG_KEY_2).toBeUndefined();
+    });
+
+    it('takes the project default only for new sessions', async () => {
+      deps.proxyEnv = vi.fn(async () => answer());
+      const { manager, project, session } = await withSession();
+      manager.setProjectWatchTraffic(project.id, true);
+      expect(manager.view().sessions[0]!.watchTraffic).toBeUndefined();
+      expect(manager.view().projects[0]!.watchTraffic).toBe(true);
+      manager.setProjectWatchTraffic(project.id, false);
+      expect((await manager.createSession(project.id)).watchTraffic).toBeUndefined();
+      expect(() => manager.setProjectWatchTraffic('nope', true)).toThrow('Unbekanntes Projekt');
+      expect(session.id).toBeTruthy();
+    });
+  });
+
   it('updates description and env; new env restarts the shell', async () => {
     const { manager, session, pty } = await withSession();
     manager.update(session.id, { description: '  Login reparieren ' });

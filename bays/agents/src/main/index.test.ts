@@ -156,6 +156,36 @@ describe('agents bay main', () => {
     await bay.deactivate!();
   });
 
+  it('starts watched shells through the proxy bay and tells the UI its state (ADR 0049)', async () => {
+    const spawn = fakeSpawn();
+    const bay = createAgentsBay(spawn);
+    const { ctx, invoke } = fakeContext();
+    await bay.activate(ctx);
+    const status = { state: 'stopped', version: null, reason: null };
+    ctx.call.mockImplementation(async (target: string) =>
+      target === 'dev.hangar.proxy/proxy.status'
+        ? status
+        : { env: { HTTPS_PROXY: 'http://hangar:pw@127.0.0.1:50001' } },
+    );
+    expect(await invoke('proxy')).toEqual(status);
+    const repo = createTempRepo();
+    ctx.pickFolder.mockResolvedValueOnce(repo);
+    const project = (await invoke('project.add')) as Project;
+    invoke('project.setWatchTraffic', project.id, true);
+    expect((invoke('state') as StateView).projects[0]!.watchTraffic).toBe(true);
+    const session = (await invoke('session.create', project.id)) as SessionRecord;
+    await vi.waitFor(() => expect(spawn.all).toHaveLength(1));
+    expect(ctx.call).toHaveBeenCalledWith('dev.hangar.proxy/proxy.env', {
+      sessionId: session.id,
+      inherited: {},
+    });
+    expect(spawn.all[0]!.options.env.HTTPS_PROXY).toBe('http://hangar:pw@127.0.0.1:50001');
+    // Without the proxy bay the UI gets null and disables switching on.
+    ctx.call.mockRejectedValueOnce(new Error('Unknown function'));
+    expect(await invoke('proxy')).toBeNull();
+    await bay.deactivate!();
+  });
+
   it('speaks the app language: folder picker title and errors shown in the UI', async () => {
     const bay = createAgentsBay(fakeSpawn());
     const { ctx, invoke } = fakeContext('en');

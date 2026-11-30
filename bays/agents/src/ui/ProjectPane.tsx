@@ -14,6 +14,7 @@ interface Props {
     | 'deleteBranch'
     | 'setProjectEnv'
     | 'setProjectShared'
+    | 'setProjectWatchTraffic'
     | 'closeSession'
     | 'secrets'
   >;
@@ -27,6 +28,8 @@ interface Props {
   onMoveDown?(): void;
   /** Puts a session at `index` among the project's sessions (WCAG 2.5.7, without dragging). */
   onMoveSession?(sessionId: string, index: number): void;
+  /** Why watching traffic cannot be switched on (no proxy bay or engine); unset: it can. */
+  proxyBlock?: string;
 }
 
 /** Overview of a project: its sessions with their git state, orphaned branches, env for new sessions. */
@@ -63,6 +66,8 @@ export function ProjectPane({ project, sessions, api, run, ...props }: Props) {
     void load();
   }, [load, sessionKey]);
 
+  const watching = project.watchTraffic === true;
+  const blocked = !watching && props.proxyBlock !== undefined;
   const git = (id: string) => details?.worktrees.find((w) => w.sessionId === id);
   const show = (value: number | null | undefined, format: (n: number) => string) =>
     value === undefined ? '' : value === null ? t.unknown : format(value);
@@ -153,6 +158,9 @@ export function ProjectPane({ project, sessions, api, run, ...props }: Props) {
                           >
                             {name}
                           </button>
+                          {(s.watchTraffic === true) !== (s.watchActive === true) && (
+                            <span className="muted"> – {t.watchNextStart}</span>
+                          )}
                         </th>
                         <td className="mono">{branchOf(s)}</td>
                         <td className="mono">
@@ -254,6 +262,34 @@ export function ProjectPane({ project, sessions, api, run, ...props }: Props) {
         <p id="project-share-hint" className="muted">
           {t.shareHint}
         </p>
+      </div>
+
+      <div className="project-section">
+        <label className="share-toggle">
+          <input
+            type="checkbox"
+            checked={watching}
+            // Switching off always works; on needs the proxy bay and its engine (ADR 0049).
+            aria-disabled={blocked || undefined}
+            aria-describedby={
+              blocked ? 'project-watch-hint project-watch-blocked' : 'project-watch-hint'
+            }
+            onChange={(e) => {
+              if (blocked) return;
+              const on = e.target.checked;
+              void run(() => api.setProjectWatchTraffic(project.id, on), `watch:${project.id}`);
+            }}
+          />
+          {t.watchTraffic}
+        </label>
+        <p id="project-watch-hint" className="muted">
+          {t.watchTrafficHint}
+        </p>
+        {blocked && (
+          <p id="project-watch-blocked" className="muted">
+            {props.proxyBlock}
+          </p>
+        )}
       </div>
 
       <div className="project-section env-editor">

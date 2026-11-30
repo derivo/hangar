@@ -2,13 +2,20 @@
 
 Purpose: runs mitmproxy (`mitmdump`) as a local intercepting proxy for watched
 agent sessions and shows their traffic per project and session (ADR 0049,
-steps in `docs/roadmap.md`, "Proxy bay"). Built so far: step 2, the engine.
-Sessions do not go through it yet (step 3), flows are not stored (step 4), the
-UI shows only the engine state (step 5).
+steps in `docs/roadmap.md`, "Proxy bay"). Built so far: the engine (step 2) and
+watched sessions through it (step 3). Flows are not stored yet (step 4), the UI
+shows only the engine state (step 5).
 
 ## Layout
 
-- `manifest.json` – id, `proxy.status`, settings `mitmdumpPath`, `upstreamCaFile`.
+- `manifest.json` – id, `proxy.env`, `proxy.status`, `uses`
+  `dev.hangar.agents/session.info`, settings `mitmdumpPath`, `upstreamCaFile`.
+- `src/main/index.ts` – `proxy.env` (ports per session, origin keys, 60 s
+  before a freed port is used again), `proxy.status`, unbinding on
+  `onAgentSessionEnded`.
+- `src/main/sessions.ts` – project, name, color, status, agent and
+  `watchActive` per session key from `session.info`, at most every 5 s; an
+  ended session keeps its last values.
 - `src/addon/hangar_proxy.py` – the mitmdump addon; `pnpm build` copies it to
   `dist/addon/`. `pnpm lint` compiles it (`scripts/check-python.mjs`).
 - `src/main/engine.ts` – finds and starts `mitmdump`, version check, restart
@@ -20,14 +27,28 @@ UI shows only the engine state (step 5).
 - `src/main/ca.ts` – CA folder (0700, key files 0600), `upstream.pem` (system
   roots plus `upstreamCaFile`; macOS roots: `cert.pem`, keychain and Node's
   bundled roots, each once, minus roots the keychain denies), session bundles
-  `bundles/<generation>/<session>-<hash>.pem`, `renew()`.
+  `bundles/<generation>/<session>-<hash>.pem`, the CA alone next to them
+  (`caOnly()`, for `curl.exe`), `renew()`.
 - `src/ui/` – status line of the engine.
 
 ## Functions
 
-| Function       | Who       | Effect                                                          |
-| -------------- | --------- | --------------------------------------------------------------- |
-| `proxy.status` | bays only | `{ state, version, reason, listeners, warnings }` of the engine |
+| Function       | Who            | Effect                                                                                                                                  |
+| -------------- | -------------- | --------------------------------------------------------------------------------------------------------------------------------------- |
+| `proxy.env`    | agent bay only | `{ sessionId, inherited }` → `{ env, bundle, caFile, gitConfig? }`: binds the session's port, answers after the bind (ADR 0049, step 3) |
+| `proxy.status` | bays only      | `{ state, version, reason, listeners, warnings }` of the engine; before the first start `state: 'missing'` when `mitmdump` is not found |
+
+`proxy.env` accepts only the caller `{ kind: 'bay', bayId: 'dev.hangar.agents' }`
+or `{ kind: 'local-server', bayId: 'dev.hangar.agents' }` without a session; the
+origin (`dev.hangar.agents` or `local-server:dev.hangar.agents`) and the session
+id form the key, so the same id from another origin gets its own port. Repeated
+calls keep port and password (also after a shell restart); the bundle is built
+again from `inherited` and gets a new path only when its content changes.
+`env`: `HTTPS_PROXY`, `HTTP_PROXY`, `ALL_PROXY` (`http://hangar:<password>@127.0.0.1:<port>`)
+and `NO_PROXY=localhost,127.0.0.1,::1` in upper and lower case, the CA variables
+(`CERT_VARS` in `ca.ts`) pointing to the bundle and `GIT_HTTP_PROXY_AUTHMETHOD=basic`.
+On Windows `gitConfig` is `[['http.sslBackend', 'openssl']]`. A failed bind is not
+cached; the next shell start tries again.
 
 ## Addon protocol
 
@@ -82,7 +103,9 @@ Events (stdout): `hello { version }` at start, `flow.request`, `flow.response`
   `sslServer`). A self-signed root is checked as chain signer (SignCert, 8) and
   as leaf (0) and dropped if either is denied.
   Unreadable settings warn once and filter nothing.
-- The engine starts with the first `listen`, not with Hangar.
+- The engine starts with the first `listen`, not with Hangar, so the CA
+  exists only after the first bind: `proxy.env` binds first, then builds the
+  bundle.
 - With a local server the bay runs there (`IN_SERVER`), like the agent bay.
 - Windows: `curl.exe` (schannel) ignores the CA variables; only
   `curl.exe --cacert <ca-only file> --ssl-no-revoke …` works (ADR 0049, step 3).

@@ -767,6 +767,11 @@ body {
   outline-offset: -2px;
 }
 
+.menu-check {
+  display: inline-block;
+  min-width: 1.25em;
+}
+
 .menu-danger:not(:hover, :focus) {
   color: var(--hangar-color-danger);
 }

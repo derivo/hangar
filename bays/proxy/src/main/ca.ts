@@ -351,6 +351,16 @@ export class Ca {
     return path;
   }
 
+  /** The CA alone next to the bundles, for clients that reject large CA files (`curl.exe`). */
+  caOnly(): string {
+    const path = join(this.dataDir, 'bundles', String(this.generation), 'mitmproxy-ca-cert.pem');
+    if (!existsSync(path)) {
+      mkdirSync(join(path, '..'), { recursive: true });
+      writeFileSync(path, readFileSync(this.certFile));
+    }
+    return path;
+  }
+
   /**
    * Removes the CA and starts the next generation; mitmdump creates the new CA on its next
    * start. The caller blocks `proxy.env` and restarts the engine (ADR 0049, "Trust").

@@ -6,6 +6,11 @@ All notable changes to this project. Format based on
 
 ## [Unreleased]
 
+### Added
+
+- Agent sessions can run through the proxy bay (ADR 0049, step 3): the checkbox "Watch traffic" in the project overview is the default for new sessions, and "Watch traffic – from the next start" in the context menu of a session switches one session. A watched shell starts only after the proxy bay answered with its port, proxy credentials and CA bundle; these variables win over inherited ones of the same names (`HTTPS_PROXY`, `no_proxy=*` …), Hangar's own MCP server stays direct. Without the proxy bay or mitmproxy switching on is disabled with the reason, and the shell of a watched session says `Shell not started: <reason>`; switching off always works. Flows are not stored or shown yet (steps 4 and 5).
+- `session.info` of the agent bay also returns `color`, `status`, `agent` and `watchActive` (additive, for the proxy bay).
+
 ## [0.9.3] - 2026-11-30
 
 ### Added

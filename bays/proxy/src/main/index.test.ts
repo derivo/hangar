@@ -1,8 +1,17 @@
 import type { Engine, EngineStatus } from './engine';
-import { mkdtempSync, readFileSync, statSync, utimesSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, statSync, utimesSync, writeFileSync } from 'node:fs';
+import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { createProxyBay, installAddon } from './index';
+import type { CallInfo } from '@hangar/sdk';
+import { Ca } from './ca';
+import {
+  createProxyBay,
+  freePort,
+  installAddon,
+  type ProxyBayOptions,
+  type ProxyEnv,
+} from './index';
 import { fakeContext } from './test-ctx';
 
 const status = (state: EngineStatus['state']): EngineStatus => ({
@@ -20,8 +29,8 @@ function fakeEngine() {
     start: vi.fn(),
     stop: vi.fn(async () => {}),
     restart: vi.fn(async () => {}),
-    listen: vi.fn(),
-    unlisten: vi.fn(),
+    listen: vi.fn(async (_port: number, _password: string) => {}),
+    unlisten: vi.fn(async (_port: number) => {}),
     setCapture: vi.fn(),
     ignore: vi.fn(),
     status: () => current,
@@ -35,14 +44,44 @@ function fakeEngine() {
   return { engine, setState };
 }
 
-function setup() {
+const ROOTS = '-----BEGIN CERTIFICATE-----\nROOTS\n-----END CERTIFICATE-----\n';
+const CA = '-----BEGIN CERTIFICATE-----\nHANGAR\n-----END CERTIFICATE-----\n';
+
+function setup(options: ProxyBayOptions = {}) {
   const { engine, setState } = fakeEngine();
-  const bay = createProxyBay(() => engine);
+  let port = 50_000;
+  const bay = createProxyBay(() => engine, {
+    // mitmdump writes the CA on its first start; the fake engine does not.
+    ca: (dataDir) => {
+      const ca = new Ca(dataDir, () => ROOTS);
+      mkdirSync(ca.confdir, { recursive: true });
+      writeFileSync(ca.certFile, CA);
+      return ca;
+    },
+    find: () => '/bin/mitmdump',
+    pickPort: async () => ++port,
+    ...options,
+  });
   const fake = fakeContext();
   const settingsChanged = () =>
     fake.ctx.settings.onChange.mock.calls[0]![0] as (c: { key: string; value: string }) => void;
   return { bay, engine, setState, ...fake, settingsChanged };
 }
+
+const agents: CallInfo = { caller: { kind: 'bay', bayId: 'dev.hangar.agents' } };
+const localServer: CallInfo = { caller: { kind: 'local-server', bayId: 'dev.hangar.agents' } };
+
+/** `proxy.env` as `as` would call it. */
+const proxyEnv = (
+  ctx: ReturnType<typeof fakeContext>['ctx'],
+  args: unknown,
+  as: CallInfo = agents,
+) => {
+  const fn = ctx.provide.mock.calls.find(([name]) => name === 'proxy.env')![1];
+  return Promise.resolve(fn(args, as)) as Promise<ProxyEnv>;
+};
+const ended = (ctx: ReturnType<typeof fakeContext>['ctx']) =>
+  ctx.onAgentSessionEnded.mock.calls[0]![0] as (s: { bayId: string; sessionId: string }) => void;
 
 describe('dev.hangar.proxy', () => {
   it('reports the engine status to bays and its UI, and status changes to the UI', async () => {
@@ -95,6 +134,179 @@ describe('dev.hangar.proxy', () => {
     await bay.activate(ctx);
     expect(await call('proxy.status')).toMatchObject({ state: 'stopped', listeners: 0 });
     await bay.deactivate?.();
+  });
+});
+
+describe('proxy.env (ADR 0049, step 3)', () => {
+  it('binds a port with credentials and answers with the variables only after the bind', async () => {
+    const { bay, ctx, engine } = setup({ platform: 'darwin' });
+    await bay.activate(ctx);
+    let bound = () => {};
+    engine.listen.mockImplementationOnce(() => new Promise<void>((r) => (bound = r)));
+    let answered = false;
+    const pending = proxyEnv(ctx, { sessionId: 's1', inherited: {} }).then((a) => {
+      answered = true;
+      return a;
+    });
+    await vi.waitFor(() => expect(engine.listen).toHaveBeenCalled());
+    await new Promise((r) => setTimeout(r, 10));
+    expect(answered).toBe(false);
+    bound();
+    const answer = await pending;
+    const [port, password] = engine.listen.mock.calls[0]! as [number, string];
+    expect(port).toBe(50_001);
+    expect(password).toMatch(/^[0-9a-f]{32}$/);
+    const url = `http://hangar:${password}@127.0.0.1:${port}`;
+    const noProxy = 'localhost,127.0.0.1,::1';
+    expect(answer.env).toEqual({
+      HTTPS_PROXY: url,
+      https_proxy: url,
+      HTTP_PROXY: url,
+      http_proxy: url,
+      ALL_PROXY: url,
+      all_proxy: url,
+      NO_PROXY: noProxy,
+      no_proxy: noProxy,
+      NODE_EXTRA_CA_CERTS: answer.bundle,
+      SSL_CERT_FILE: answer.bundle,
+      REQUESTS_CA_BUNDLE: answer.bundle,
+      CURL_CA_BUNDLE: answer.bundle,
+      CODEX_CA_CERTIFICATE: answer.bundle,
+      GIT_SSL_CAINFO: answer.bundle,
+      GIT_HTTP_PROXY_AUTHMETHOD: 'basic',
+    });
+    expect(answer.gitConfig).toBeUndefined();
+    expect(readFileSync(answer.bundle, 'utf8')).toBe(ROOTS + CA);
+    // The CA alone, for curl.exe on Windows.
+    expect(readFileSync(answer.caFile, 'utf8')).toBe(CA);
+    // Project and name of the session come from the agent bay.
+    expect(ctx.call).toHaveBeenCalledWith('dev.hangar.agents/session.info', { sessionId: 's1' });
+  });
+
+  it('keeps port and credentials per session; other certificates give a new bundle, the old file stays', async () => {
+    const { bay, ctx, engine } = setup();
+    await bay.activate(ctx);
+    const dir = mkdtempSync(join(tmpdir(), 'hangar-proxy-inherited-'));
+    const company = join(dir, 'company.pem');
+    writeFileSync(company, '-----BEGIN CERTIFICATE-----\nCOMPANY\n-----END CERTIFICATE-----\n');
+    const first = await proxyEnv(ctx, { sessionId: 's1', inherited: {} });
+    const old = readFileSync(first.bundle);
+    const again = await proxyEnv(ctx, { sessionId: 's1', inherited: {} });
+    expect(again).toEqual(first);
+    const other = await proxyEnv(ctx, {
+      sessionId: 's1',
+      inherited: { NODE_EXTRA_CA_CERTS: company },
+    });
+    expect(engine.listen).toHaveBeenCalledTimes(1);
+    expect(other.env.HTTPS_PROXY).toBe(first.env.HTTPS_PROXY);
+    expect(other.bundle).not.toBe(first.bundle);
+    expect(readFileSync(other.bundle, 'utf8')).toContain('COMPANY');
+    expect(readFileSync(first.bundle).equals(old)).toBe(true);
+    // Calls at the same time bind once.
+    const [a, b] = await Promise.all([
+      proxyEnv(ctx, { sessionId: 's2', inherited: {} }),
+      proxyEnv(ctx, { sessionId: 's2', inherited: {} }),
+    ]);
+    expect(a.env.HTTPS_PROXY).toBe(b.env.HTTPS_PROXY);
+    expect(engine.listen).toHaveBeenCalledTimes(2);
+  });
+
+  it('adds the Git backend on Windows', async () => {
+    const { bay, ctx } = setup({ platform: 'win32' });
+    await bay.activate(ctx);
+    const answer = await proxyEnv(ctx, { sessionId: 's1', inherited: {} });
+    expect(answer.gitConfig).toEqual([['http.sslBackend', 'openssl']]);
+  });
+
+  it('unbinds an ended session and does not reuse its port within 60 s', async () => {
+    let clock = 1_000_000;
+    const ports = [50_001, 50_001, 50_001, 50_002, 50_001];
+    const { bay, ctx, engine } = setup({
+      now: () => clock,
+      pickPort: async () => ports.shift()!,
+    });
+    await bay.activate(ctx);
+    await proxyEnv(ctx, { sessionId: 's1', inherited: {} });
+    // Another bay's session or another origin's: not this one.
+    ended(ctx)({ bayId: 'dev.other', sessionId: 's1' });
+    await new Promise((r) => setTimeout(r, 10));
+    expect(engine.unlisten).not.toHaveBeenCalled();
+    ended(ctx)({ bayId: 'dev.hangar.agents', sessionId: 's1' });
+    await vi.waitFor(() => expect(engine.unlisten).toHaveBeenCalledWith(50_001));
+    const next = await proxyEnv(ctx, { sessionId: 's2', inherited: {} });
+    expect(next.env.HTTPS_PROXY).toContain(':50002');
+    ended(ctx)({ bayId: 'dev.hangar.agents', sessionId: 's2' });
+    await vi.waitFor(() => expect(engine.unlisten).toHaveBeenCalledTimes(2));
+    clock += 60_000;
+    const later = await proxyEnv(ctx, { sessionId: 's3', inherited: {} });
+    expect(later.env.HTTPS_PROXY).toContain(':50001');
+    // An unbind that fails is logged, not thrown.
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    engine.unlisten.mockRejectedValueOnce(new Error('gone'));
+    ended(ctx)({ bayId: 'dev.hangar.agents', sessionId: 's3' });
+    await vi.waitFor(() => expect(warn).toHaveBeenCalledWith('[proxy] unlisten 50001: gone'));
+    warn.mockRestore();
+  });
+
+  it('keys sessions by origin: the same id from the local server gets its own port', async () => {
+    const { bay, ctx, engine } = setup();
+    await bay.activate(ctx);
+    const here = await proxyEnv(ctx, { sessionId: 's1', inherited: {} });
+    const there = await proxyEnv(ctx, { sessionId: 's1', inherited: {} }, localServer);
+    expect(there.env.HTTPS_PROXY).not.toBe(here.env.HTTPS_PROXY);
+    ended(ctx)({ bayId: 'local-server:dev.hangar.agents', sessionId: 's1' });
+    await vi.waitFor(() =>
+      expect(engine.unlisten).toHaveBeenCalledWith(Number(new URL(there.env.HTTPS_PROXY!).port)),
+    );
+    expect(engine.unlisten).toHaveBeenCalledTimes(1);
+  });
+
+  it('answers only the agent bay, and fails with the reason of the engine', async () => {
+    const { bay, ctx, engine } = setup();
+    await bay.activate(ctx);
+    const args = { sessionId: 's1', inherited: {} };
+    const callers: CallInfo['caller'][] = [
+      { kind: 'bay', bayId: 'dev.other' },
+      { kind: 'session', bayId: 'dev.hangar.agents', sessionId: 's1' },
+      { kind: 'local-server', bayId: 'dev.hangar.agents', sessionId: 's1' },
+    ];
+    for (const caller of callers)
+      await expect(proxyEnv(ctx, args, { caller })).rejects.toThrow(
+        'proxy.env is only for the agent bay',
+      );
+    await expect(proxyEnv(ctx, { sessionId: '' })).rejects.toThrow('Invalid arguments');
+    await expect(proxyEnv(ctx, { sessionId: 's1', inherited: { A: 1 } })).rejects.toThrow(
+      'Invalid arguments',
+    );
+    engine.listen.mockRejectedValueOnce(new Error('mitmdump not found'));
+    await expect(proxyEnv(ctx, args)).rejects.toThrow('mitmdump not found');
+    // Not cached: the next start tries again.
+    await expect(proxyEnv(ctx, args)).resolves.toMatchObject({ env: expect.any(Object) });
+  });
+
+  it('reports a missing mitmdump before the engine ever started', async () => {
+    const { bay, ctx, call, setState } = setup({
+      find: () => {
+        throw new Error('mitmdump not found: install mitmproxy (uv tool install mitmproxy)');
+      },
+    });
+    await bay.activate(ctx);
+    expect(await call('proxy.status')).toMatchObject({
+      state: 'missing',
+      reason: 'mitmdump not found: install mitmproxy (uv tool install mitmproxy)',
+    });
+    setState('failed');
+    expect(await call('proxy.status')).toMatchObject({ state: 'failed' });
+  });
+});
+
+describe('freePort', () => {
+  it('finds a loopback port nothing listens on', async () => {
+    const port = await freePort();
+    expect(port).toBeGreaterThan(0);
+    const server = createServer();
+    await new Promise<void>((r) => server.listen(port, '127.0.0.1', r));
+    server.close();
   });
 });
 
