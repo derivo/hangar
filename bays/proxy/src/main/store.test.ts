@@ -512,3 +512,204 @@ describe('FlowStore detail', () => {
     expect(c.messages[1]!.data).toBe('AAAAAAAA');
   });
 });
+
+describe('FlowStore after the review (docs/reviews/2026-12-01-proxy-flow-store.md)', () => {
+  const ws = (id: string, data: string | Buffer, direction: 'up' | 'down' = 'up') =>
+    ({
+      type: 'ws.message',
+      id,
+      direction,
+      kind: 'binary',
+      data: b64(data),
+      truncated: false,
+    }) as const;
+
+  it('1, 12: counts every message against the limits, empty ones too', () => {
+    const { store, request } = setup();
+    request('a');
+    store.receive(ws('a', ''));
+    for (let i = 0; i < 100_000; i++) store.receive(ws('a', 'x'));
+    const f = store.get('a')!;
+    expect(f.messages[0]!.data.length).toBe(0);
+    // Each message costs more than its byte: far fewer than 100 000 fit into 1 MB.
+    expect(f.messages.length).toBeLessThan(BODY_LIMIT / 32);
+    expect(f.truncated.up).toBe(true);
+    expect(f.size).toBeGreaterThan(f.messages.length * 32);
+  });
+
+  it('2: a flow that evicted itself leaves no bytes behind', () => {
+    const { store, request, response } = setup({ maxBytes: BODY_LIMIT });
+    request('a', { body: b64(Buffer.alloc(BODY_LIMIT - 300)) });
+    response('a', { headers: [['x', 'y'.repeat(500)]], body: b64(Buffer.alloc(BODY_LIMIT)) });
+    expect(store.get('a')).toBeUndefined();
+    request('b');
+    expect(store.get('b')).toBeDefined();
+  });
+
+  it('3: error texts count against the byte limit', () => {
+    const { store, request } = setup({ maxBytes: 20_000 });
+    request('a');
+    store.receive({ type: 'flow.error', id: 'a', error: 'e'.repeat(100_000) });
+    expect(store.get('a')).toBeUndefined();
+  });
+
+  it('5: a compressed event stream stays one body', () => {
+    const { store, request, response } = setup();
+    request('a');
+    response('a', {
+      headers: [
+        ['content-type', 'text/event-stream'],
+        ['content-encoding', 'gzip'],
+      ],
+    });
+    store.receive({ type: 'stream.chunk', id: 'a', direction: 'down', data: b64('x\n\ny\n\n') });
+    expect(store.get('a')!.messages).toEqual([]);
+    expect(store.get('a')!.responseBody!.toString()).toBe('x\n\ny\n\n');
+  });
+
+  it('6: splits a long event stream in linear time', () => {
+    const { store, request, response } = setup();
+    request('a');
+    response('a', { headers: [['content-type', 'text/event-stream']] });
+    const start = performance.now();
+    store.receive({
+      type: 'stream.chunk',
+      id: 'a',
+      direction: 'down',
+      data: b64('\n'.repeat(256 * 1024)),
+    });
+    // Quadratic it took over a second (review finding 6).
+    expect(performance.now() - start).toBeLessThan(300);
+  });
+
+  it('7: bytes moved during a pause are not counted when the flow ends after it', () => {
+    const { store, request, done } = setup();
+    request('a', { body: b64('12345') });
+    store.pause(true);
+    store.pause(false);
+    done('a', 105, 50);
+    expect(store.counters('dev.hangar.agents/s1')).toMatchObject({ bytesUp: 5, bytesDown: 0 });
+  });
+
+  it('8: an evicted open flow still counts its bytes and error at its end', () => {
+    const { store, request, done } = setup({ maxFlows: 1 });
+    request('a');
+    request('b');
+    request('c');
+    done('a', 0, 100);
+    store.receive({ type: 'flow.error', id: 'b', error: 'reset' });
+    expect(store.counters('dev.hangar.agents/s1')).toMatchObject({
+      requests: 3,
+      bytesDown: 100,
+      errors: 1,
+    });
+  });
+
+  it('9: a stream that ends with more bytes than arrived is truncated', () => {
+    const { store, request, response, done } = setup();
+    request('a');
+    response('a', { headers: [['content-type', 'text/event-stream']] });
+    store.receive({ type: 'stream.chunk', id: 'a', direction: 'down', data: b64('data: 1\n\n') });
+    done('a', 0, 2 * BODY_LIMIT);
+    expect(store.detail(store.get('a')!).truncated).toEqual({ up: false, down: true });
+  });
+
+  it('10: CR alone ends SSE lines; a CRLF split across chunks is one line end', () => {
+    const { store, request, response } = setup();
+    request('a');
+    response('a', { headers: [['content-type', 'text/event-stream']] });
+    const chunk = (data: string) =>
+      store.receive({ type: 'stream.chunk', id: 'a', direction: 'down', data: b64(data) });
+    chunk('data: one\r\rdata: two\r\n\r');
+    chunk('\ndata: three\r\n');
+    expect(store.get('a')!.messages.map((m) => m.data.toString())).toEqual([
+      'data: one',
+      'data: two',
+    ]);
+  });
+
+  it('11: the character budget never splits a surrogate pair', () => {
+    const { store, request } = setup();
+    request('a', { body: b64('a'.repeat(DATA_LIMIT - 1) + '😀') });
+    const body = store.detail(store.get('a')!).requestBody!;
+    // No lone high surrogate at the end.
+    expect(body.data.at(-1)).toBe('a');
+    expect(body.data).toHaveLength(DATA_LIMIT - 1);
+  });
+
+  const sse = (store: FlowStore, id: string, data: string) =>
+    store.receive({ type: 'stream.chunk', id, direction: 'down', data: b64(data) });
+
+  it('13, 14: an evicted flow open at a pause counts only the bytes that arrived', () => {
+    const { store, request, response, done } = setup({ maxFlows: 2 });
+    request('a');
+    response('a', { headers: [['content-type', 'text/plain']] });
+    sse(store, 'a', '12345');
+    request('b');
+    request('c'); // a is evicted, open
+    store.pause(true);
+    store.pause(false);
+    sse(store, 'a', '1234567');
+    done('a', 0, 112);
+    expect(store.counters('dev.hangar.agents/s1').bytesDown).toBe(12);
+    // A body that arrives after the eviction counts too.
+    request('d');
+    request('e');
+    request('f'); // d is evicted, open
+    store.pause(true);
+    store.pause(false);
+    response('d', { body: b64('abc') });
+    done('d', 0, 103);
+    expect(store.counters('dev.hangar.agents/s1').bytesDown).toBe(15);
+  });
+
+  it('15: an HTTP error that evicts its flow is counted once', () => {
+    const { store, request, response } = setup({ maxBytes: 250 });
+    request('a', { url: 'https://example.com/a' });
+    response('a', { status: 503, headers: [['x', 'y'.repeat(100)]] });
+    store.receive({ type: 'flow.error', id: 'a', error: 'reset' });
+    expect(store.counters('dev.hangar.agents/s1').errors).toBe(1);
+  });
+
+  it('16: an event in a chunk that fills the limit is kept', () => {
+    const { store, request, response } = setup();
+    request('a');
+    response('a', { headers: [['content-type', 'text/event-stream']] });
+    sse(store, 'a', 'data: hello\n\n' + 'x'.repeat(BODY_LIMIT - 13));
+    expect(store.get('a')!.messages.map((m) => m.data.toString())).toEqual(['data: hello']);
+  });
+
+  it('17: many small chunks without an event end stay linear', () => {
+    const { store, request, response } = setup();
+    request('a');
+    response('a', { headers: [['content-type', 'text/event-stream']] });
+    const start = performance.now();
+    for (let i = 0; i < 262_144; i++) sse(store, 'a', 'x');
+    sse(store, 'a', '\n\n');
+    // Quadratic it took ~5 s (review findings 17 and 19).
+    expect(performance.now() - start).toBeLessThan(2000);
+    expect(store.get('a')!.messages[0]!.data.length).toBe(262_144);
+  });
+
+  it('18: an orphan made by its own response still counts that response body', () => {
+    // The flow (223) and the pause row (200) fit; the response headers do not.
+    const { store, request, response, done } = setup({ maxBytes: 450 });
+    request('a', { url: 'https://example.com/a' });
+    store.pause(true);
+    store.pause(false);
+    response('a', { headers: [['x', 'y'.repeat(100)]], body: b64('abc') });
+    expect(store.get('a')).toBeUndefined();
+    done('a', 0, 103);
+    expect(store.counters('dev.hangar.agents/s1').bytesDown).toBe(3);
+  });
+
+  it('20: an orphan made by its own request body counts that body', () => {
+    const { store, request, done } = setup({ maxBytes: 450 });
+    request('a', { body: b64('x'.repeat(451)) });
+    expect(store.get('a')).toBeUndefined();
+    store.pause(true);
+    store.pause(false);
+    done('a', 451, 0);
+    expect(store.counters('dev.hangar.agents/s1').bytesUp).toBe(451);
+  });
+});

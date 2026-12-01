@@ -16,9 +16,11 @@ export, pass-through and CA renewal come with step 6.
   before a freed port is used again), `proxy.status`, unbinding on
   `onAgentSessionEnded`, `flow.list`/`flow.get`, the UI channels.
 - `src/main/store.ts` – `FlowStore`: ring buffer by count and bytes, flows by
-  id, bodies, stream chunks and messages up to 1 MB per direction (SSE split
-  into events), classes by `rules` (first match), counters per session key,
-  pause rows, new and changed flows to the UI every 250 ms.
+  id, bodies, stream chunks and messages up to 1 MB per direction and 10 000
+  messages per flow (SSE split into events unless compressed), classes by
+  `rules` (first match), counters per session key, pause rows, new and changed
+  flows to the UI every 250 ms. Open flows that are evicted stay as small
+  orphans (at most 10 000) so their end still counts bytes and errors.
 - `src/main/sessions.ts` – project, name, color, status, agent and
   `watchActive` per session key from `session.info`, at most every 5 s; an
   ended session keeps its last values.

@@ -365,8 +365,8 @@ instances.
 'ws-text' | 'ws-binary', encoding, data }`, SSE events of `text/event-stream`
   responses and WebSocket messages (`ws-binary` always `base64`). At most 100 000
   characters of `data` per direction across body and messages; `truncated.up`
-  or `.down` says that something was cut (here, or at the 1 MB the proxy keeps
-  per direction).
+  or `.down` says that something was cut (here, at the 1 MB the proxy keeps
+  per direction, or beyond 10 000 messages).
 - **Bodies are not redacted**: they hold whatever the session's shell sent,
   including tokens of other programs started in it.
 

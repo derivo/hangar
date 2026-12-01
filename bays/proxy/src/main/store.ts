@@ -10,6 +10,12 @@ export const DATA_LIMIT = 100_000;
 export const BATCH_MS = 250;
 /** Rough cost of a flow apart from its texts and bodies, for the byte limit. */
 const OVERHEAD = 200;
+/** Rough cost of one message apart from its data, for the byte limit. */
+const MESSAGE_COST = 64;
+/** Messages kept per flow; more are dropped and mark the direction truncated. */
+const MAX_MESSAGES = 10_000;
+/** Evicted open flows whose end is still counted. */
+const MAX_ORPHANS = 10_000;
 
 export const DEFAULT_RULES = [
   'model-api   api.anthropic.com/v1/messages',
@@ -109,15 +115,28 @@ export interface StoredFlow {
   responseBody: Buffer | null;
   /** `text/event-stream`: streamed chunks are split into messages. */
   sse: boolean;
-  /** Bytes of an unfinished event. */
-  ssePending: Buffer;
+  /** Chunks of an unfinished event, latin1 (one character per byte). */
+  ssePending: string[];
+  /** Its last 3 characters: an event end may begin there. */
+  sseTail: string;
   messages: Message[];
   truncated: Record<Direction, boolean>;
   /** Bytes kept per direction, up to `BODY_LIMIT`. */
   kept: Record<Direction, number>;
   /** Counted as an error already. */
   failed: boolean;
+  /** Open during a pause: its end counts only the bytes seen. */
+  spanned: boolean;
   size: number;
+}
+
+/** What an open flow that was evicted still counts at its end. */
+interface Orphan {
+  key: string;
+  failed: boolean;
+  spanned: boolean;
+  up: number;
+  down: number;
 }
 
 /** "Paused from … to …" (ADR 0049, "Pause stops recording, not traffic"). */
@@ -194,8 +213,21 @@ export interface StoreOptions {
   now?: () => number;
 }
 
-const SSE_END = /\r?\n\r?\n/;
+/** Two line ends: CRLF, CR or LF (WHATWG event stream). */
+const SSE_END = /(?:\r\n|\r(?!\n)|\n)(?:\r\n|\r(?!\n)|\n)/g;
 const ms = (t: number) => new Date(t).toISOString();
+
+/** Start and stop of each event end; a CR at the very end may be half a CRLF unless `end`. */
+function* eventEnds(text: string, end: boolean): Generator<[number, number]> {
+  SSE_END.lastIndex = 0;
+  for (let m = SSE_END.exec(text); m; m = SSE_END.exec(text)) {
+    const stop = m.index + m[0].length;
+    if (!end && stop === text.length && text.endsWith('\r')) return;
+    yield [m.index, stop];
+  }
+}
+
+const hasEventEnd = (text: string) => !eventEnds(text, false).next().done;
 
 /**
  * Ring buffer by count and bytes, keyed by flow id; counters per session key, which survive
@@ -205,6 +237,7 @@ export class FlowStore {
   paused = false;
   private readonly entries = new Map<string, Entry>();
   private readonly counts = new Map<string, Counters>();
+  private readonly orphans = new Map<string, Orphan>();
   private readonly changed = new Set<string>();
   private timer: ReturnType<typeof setTimeout> | undefined;
   private bytes = 0;
@@ -257,20 +290,25 @@ export class FlowStore {
         },
       );
     const f = this.entries.get(e.id);
-    if (!f || isMarker(f)) return;
+    if (!f) return this.orphan(e);
+    if (isMarker(f)) return;
     switch (e.type) {
-      case 'flow.response':
+      case 'flow.response': {
         f.status = e.status;
+        // Counted before anything can grow the flow out of the store.
+        if (e.status >= 400) this.fail(f, null);
         f.responseHeaders = e.headers;
         this.grow(f, JSON.stringify(e.headers).length);
-        f.sse = e.headers.some(
-          ([k, v]) =>
-            k.toLowerCase() === 'content-type' && v.toLowerCase().startsWith('text/event-stream'),
-        );
+        const header = (name: string) =>
+          e.headers.find(([k]) => k.toLowerCase() === name)?.[1].toLowerCase() ?? '';
+        // A compressed stream stays one body: its bytes are not text.
+        f.sse =
+          header('content-type').startsWith('text/event-stream') &&
+          ['', 'identity'].includes(header('content-encoding'));
         if (e.body) f.bytesDown = this.append(f, 'down', Buffer.from(e.body, 'base64'));
         f.truncated.down ||= e.truncated;
-        if (e.status >= 400) this.fail(f, null);
         break;
+      }
       case 'stream.chunk': {
         const data = Buffer.from(e.data, 'base64');
         f[e.direction === 'up' ? 'bytesUp' : 'bytesDown'] += data.length;
@@ -280,12 +318,10 @@ export class FlowStore {
       }
       case 'ws.message': {
         const raw = Buffer.from(e.data, 'base64');
-        const data = this.keep(f, e.direction, raw);
         f.truncated[e.direction] ||= e.truncated;
         f[e.direction === 'up' ? 'bytesUp' : 'bytesDown'] += raw.length;
         const kind = e.kind === 'text' ? 'ws-text' : 'ws-binary';
-        // Beyond the limit nothing is kept: the list must not grow with the connection.
-        if (data.length) f.messages.push({ time: this.now(), direction: e.direction, kind, data });
+        this.message(f, e.direction, kind, raw);
         break;
       }
       case 'ws.tooLarge':
@@ -295,14 +331,26 @@ export class FlowStore {
         f.durationMs = this.now() - f.time;
         this.fail(f, e.error);
         break;
-      case 'flow.done':
+      case 'flow.done': {
         if (f.ssePending.length) this.events(f, Buffer.alloc(0), true);
+        const seen = { bytesUp: f.bytesUp, bytesDown: f.bytesDown };
+        // The addon stops sending a stream at its limit: more bytes than arrived were cut.
+        f.truncated.up ||= e.bytesUp > seen.bytesUp;
+        f.truncated.down ||= e.bytesDown > seen.bytesDown;
         Object.assign(f, { bytesUp: e.bytesUp, bytesDown: e.bytesDown, done: true });
         f.durationMs = this.now() - f.time;
-        this.count(f.key, { bytesUp: e.bytesUp, bytesDown: e.bytesDown });
+        this.count(f.key, f.spanned ? seen : e);
         break;
+      }
     }
+    this.sync(f);
     this.touch(f.id);
+  }
+
+  /** Evicted by the event just handled: its orphan takes the bytes the event brought. */
+  private sync(f: StoredFlow): void {
+    const o = this.orphans.get(f.id);
+    if (o) Object.assign(o, { up: f.bytesUp, down: f.bytesDown });
   }
 
   pause(on: boolean): void {
@@ -310,6 +358,8 @@ export class FlowStore {
     this.paused = on;
     if (on) {
       this.pausedAt = this.now();
+      for (const e of this.entries.values()) if (!isMarker(e) && !e.done) e.spanned = true;
+      for (const o of this.orphans.values()) o.spanned = true;
       return;
     }
     const id = `pause-${++this.markers}`;
@@ -363,6 +413,7 @@ export class FlowStore {
         this.bytes -= e.size;
       }
     for (const key of this.counts.keys()) if (!match || match(key)) this.counts.delete(key);
+    for (const [id, o] of this.orphans) if (!match || match(o.key)) this.orphans.delete(id);
   }
 
   summary(f: StoredFlow): FlowSummary {
@@ -402,6 +453,8 @@ export class FlowStore {
       if (cut) {
         // base64 only in whole groups of four.
         text = text.slice(0, encoding === 'base64' ? left[dir] - (left[dir] % 4) : left[dir]);
+        // Never half a surrogate pair.
+        if (/[\uD800-\uDBFF]$/.test(text)) text = text.slice(0, -1);
         truncated[dir] = true;
       }
       left[dir] = cut ? 0 : left[dir] - text.length;
@@ -465,11 +518,13 @@ export class FlowStore {
       requestBody: null,
       responseBody: null,
       sse: false,
-      ssePending: Buffer.alloc(0),
+      ssePending: [],
+      sseTail: '',
       messages: [],
       truncated: { up: false, down: false },
       kept: { up: 0, down: 0 },
       failed: false,
+      spanned: false,
       size: 0,
     };
     this.entries.set(id, f);
@@ -478,6 +533,7 @@ export class FlowStore {
     c.classes[f.cls] = (c.classes[f.cls] ?? 0) + 1;
     fill(f);
     this.grow(f, OVERHEAD + url.length + JSON.stringify(f.requestHeaders).length);
+    this.sync(f);
     this.touch(id);
   }
 
@@ -495,10 +551,15 @@ export class FlowStore {
 
   /** Sets the error (`null`: an HTTP error status) and counts the flow as an error once. */
   private fail(f: StoredFlow, error: string | null): void {
-    if (error !== null) f.error = error;
-    if (f.failed) return;
-    f.failed = true;
-    this.counter(f.key).errors++;
+    if (!f.failed) {
+      f.failed = true;
+      this.counter(f.key).errors++;
+    }
+    if (error !== null) {
+      f.error = error;
+      // Last: it may evict the flow, whose orphan then knows it was counted.
+      this.grow(f, error.length);
+    }
   }
 
   /** The part of `data` that still fits into the direction's limit. */
@@ -510,6 +571,19 @@ export class FlowStore {
     return part;
   }
 
+  /** A message of a stream: its bytes within the limit, at most `MAX_MESSAGES` per flow. */
+  private message(f: StoredFlow, dir: Direction, kind: Message['kind'], raw: Buffer): void {
+    if (f.messages.length >= MAX_MESSAGES) {
+      f.truncated[dir] = true;
+      return;
+    }
+    const data = kind === 'sse' ? raw : this.keep(f, dir, raw);
+    // Nothing of it fits: not kept, so the list does not grow with the connection.
+    if (raw.length && !data.length) return;
+    f.messages.push({ time: this.now(), direction: dir, kind, data });
+    this.grow(f, MESSAGE_COST);
+  }
+
   /** Appends to the body of the direction; returns the bytes given. */
   private append(f: StoredFlow, dir: Direction, data: Buffer): number {
     const part = this.keep(f, dir, data);
@@ -518,34 +592,59 @@ export class FlowStore {
     return data.length;
   }
 
-  /** Complete events of an event stream become messages; `end` flushes the rest. */
+  /**
+   * Complete events of an event stream become messages; `end` flushes the rest. Its bytes were
+   * kept (counted) as they arrived. A chunk without an event end is only searched itself (with
+   * the 3 characters before it), so many small chunks stay linear.
+   */
   private events(f: StoredFlow, data: Buffer, end = false): void {
-    let pending = Buffer.concat([f.ssePending, data]);
-    for (
-      let m = SSE_END.exec(pending.toString('latin1'));
-      m;
-      m = SSE_END.exec(pending.toString('latin1'))
-    ) {
-      if (m.index)
-        f.messages.push({
-          time: this.now(),
-          direction: 'down',
-          kind: 'sse',
-          data: pending.subarray(0, m.index),
-        });
-      pending = pending.subarray(m.index + m[0].length);
+    const chunk = data.toString('latin1');
+    if (!end && !hasEventEnd(f.sseTail + chunk)) {
+      if (chunk) f.ssePending.push(chunk);
+      f.sseTail = (f.sseTail + chunk).slice(-3);
+      return;
     }
-    if (end && pending.length) {
-      f.messages.push({ time: this.now(), direction: 'down', kind: 'sse', data: pending });
-      pending = Buffer.alloc(0);
+    const text = f.ssePending.join('') + chunk;
+    let from = 0;
+    for (const [start, stop] of eventEnds(text, end)) {
+      if (start > from)
+        this.message(f, 'down', 'sse', Buffer.from(text.slice(from, start), 'latin1'));
+      from = stop;
     }
-    f.ssePending = pending;
+    if (end && text.length > from)
+      this.message(f, 'down', 'sse', Buffer.from(text.slice(from), 'latin1'));
+    const rest = end ? '' : text.slice(from);
+    f.ssePending = rest ? [rest] : [];
+    f.sseTail = rest.slice(-3);
   }
 
   private grow(f: StoredFlow, n: number): void {
     f.size += n;
+    // Evicted already (by its own growth): nothing to account.
+    if (this.entries.get(f.id) !== f) return;
     this.bytes += n;
     this.evict();
+  }
+
+  /** Events of an evicted open flow still count its end and its error. */
+  private orphan(e: AddonEvent): void {
+    const o = 'id' in e ? this.orphans.get(e.id) : undefined;
+    if (!o) return;
+    const failed =
+      e.type === 'flow.error' ||
+      e.type === 'ws.tooLarge' ||
+      (e.type === 'flow.response' && e.status >= 400);
+    if (e.type === 'stream.chunk' || e.type === 'ws.message')
+      o[e.direction] += Buffer.byteLength(e.data, 'base64');
+    if (e.type === 'flow.response' && e.body) o.down += Buffer.byteLength(e.body, 'base64');
+    if (failed && !o.failed) {
+      o.failed = true;
+      this.counter(o.key).errors++;
+    }
+    if (e.type === 'flow.done') {
+      this.orphans.delete(e.id);
+      this.count(o.key, o.spanned ? { bytesUp: o.up, bytesDown: o.down } : e);
+    }
   }
 
   private evict(): void {
@@ -553,6 +652,11 @@ export class FlowStore {
       if (this.entries.size <= this.maxFlows && this.bytes <= this.maxBytes) return;
       this.entries.delete(id);
       this.bytes -= e.size;
+      if (isMarker(e) || e.done) continue;
+      const { key, failed, spanned, bytesUp: up, bytesDown: down } = e;
+      this.orphans.set(id, { key, failed, spanned, up, down });
+      // Bounded: the oldest open ones give up their end first.
+      if (this.orphans.size > MAX_ORPHANS) this.orphans.delete(this.orphans.keys().next().value!);
     }
   }
 
