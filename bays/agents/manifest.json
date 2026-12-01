@@ -8,7 +8,12 @@
   "main": "dist/main/index.js",
   "hostModules": ["workspaces"],
   "agentSessions": true,
-  "uses": ["dev.hangar.secrets/secret.list", "dev.hangar.secrets/secret.resolve"],
+  "uses": [
+    "dev.hangar.secrets/secret.list",
+    "dev.hangar.secrets/secret.resolve",
+    "dev.hangar.proxy/proxy.env",
+    "dev.hangar.proxy/proxy.status"
+  ],
   "dataVersion": 1,
   "functions": [
     {

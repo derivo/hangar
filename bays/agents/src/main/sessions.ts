@@ -106,11 +106,33 @@ export interface ManagerDeps {
    * cannot be reached. Unset: shells with references do not start.
    */
   resolveSecrets?(names: string[]): Promise<Record<string, string>>;
+  /**
+   * Proxy and CA variables of a watched session from the proxy bay (ADR 0049); `inherited`
+   * holds the CA variables of the merged environment. Unset: watched shells do not start.
+   */
+  proxyEnv?(sessionId: string, inherited: Record<string, string>): Promise<ProxyAnswer>;
   /** A session was closed (its jobs go with it). */
   sessionClosed?(sessionId: string): void;
   /** The process table (`ps`), to find the agent in each shell (ADR 0045); unset: none shown. */
   listProcesses?(): Promise<string>;
 }
+
+/** What `dev.hangar.proxy/proxy.env` answers; the agent bay needs only these parts. */
+export interface ProxyAnswer {
+  env: Record<string, string>;
+  /** Git entries appended after inherited `GIT_CONFIG_*` ones (Windows). */
+  gitConfig?: [string, string][];
+}
+
+/** CA variables whose certificates the proxy bay keeps in the session's bundle (ADR 0049). */
+const CA_VARS = [
+  'NODE_EXTRA_CA_CERTS',
+  'SSL_CERT_FILE',
+  'REQUESTS_CA_BUNDLE',
+  'CURL_CA_BUNDLE',
+  'CODEX_CA_CERTIFICATE',
+  'GIT_SSL_CAINFO',
+];
 
 interface Live {
   pty?: PtyProcess;
@@ -130,6 +152,8 @@ interface Live {
   agent?: AgentKind;
   /** Last size the terminal sent; a shell started later starts in it. */
   size?: { cols: number; rows: number };
+  /** The shell started with proxy variables (ADR 0049). */
+  watch?: boolean;
 }
 
 /** Projects, sessions and their shells. Everything the agent bay does lives here. */
@@ -194,6 +218,7 @@ export class SessionManager {
         ...s,
         running: this.live.get(s.id)?.pty !== undefined,
         ...(this.live.get(s.id)?.agent && { agent: this.live.get(s.id)!.agent }),
+        watchActive: this.live.get(s.id)?.pty !== undefined && this.live.get(s.id)!.watch === true,
       })),
     };
   }
@@ -252,6 +277,12 @@ export class SessionManager {
   /** Shows the project's sessions to the other instances of the workspaces, or stops it. */
   setProjectShared(id: string, shared: boolean): void {
     this.project(id).shared = shared;
+    this.changed();
+  }
+
+  /** Default for new sessions of the project; existing sessions keep theirs (ADR 0049). */
+  setProjectWatchTraffic(id: string, on: boolean): void {
+    this.project(id).watchTraffic = on;
     this.changed();
   }
 
@@ -359,6 +390,7 @@ export class SessionManager {
         ...(inProject && { place: 'project' as const }),
         copyOnSelect: this.deps.copyOnSelect?.() ?? true,
         ...(from && { handover: from.handover }),
+        ...(project.watchTraffic && { watchTraffic: true }),
       };
       this.state.sessions.push(session);
       this.startShell(session);
@@ -407,13 +439,18 @@ export class SessionManager {
       env?: Record<string, EnvValue>;
       color?: TabColor | null;
       copyOnSelect?: boolean;
+      /** Applies from the next start; no restart. */
+      watchTraffic?: boolean;
     },
   ): void {
     const session = this.session(id);
-    if (patch.copyOnSelect !== undefined && typeof patch.copyOnSelect !== 'boolean') {
-      throw new Error('copyOnSelect must be true or false');
+    for (const key of ['copyOnSelect', 'watchTraffic'] as const) {
+      if (patch[key] !== undefined && typeof patch[key] !== 'boolean') {
+        throw new Error(`${key} must be true or false`);
+      }
     }
     if (patch.copyOnSelect !== undefined) session.copyOnSelect = patch.copyOnSelect;
+    if (patch.watchTraffic !== undefined) session.watchTraffic = patch.watchTraffic;
     if (patch.color !== undefined && patch.color !== null && !TAB_COLORS.includes(patch.color)) {
       throw new Error(`Unknown color: ${String(patch.color)}`);
     }
@@ -584,7 +621,10 @@ export class SessionManager {
     return run;
   }
 
-  /** Starts the shell; with password references only once the secrets bay answered (ADR 0021). */
+  /**
+   * Starts the shell; with password references only once the secrets bay answered (ADR 0021),
+   * watched only once the proxy bay answered (ADR 0049).
+   */
   private startShell(session: SessionRecord): void {
     const live: Live = this.live.get(session.id) ?? {
       scrollback: '',
@@ -601,15 +641,26 @@ export class SessionManager {
           .map((v) => v.secret),
       ),
     ];
-    if (names.length === 0) return this.spawnShell(session, live, {});
+    const watch = session.watchTraffic === true;
+    if (names.length === 0 && !watch) return this.spawnShell(session, live, {});
     // Still the newest start of a session that is open, and no shell started meanwhile.
     const current = () =>
       live.start === start && !this.stopped && !live.pty && this.state.sessions.includes(session);
     const resolve = this.deps.resolveSecrets ?? (() => Promise.reject(new Error(t.noSecretsBay)));
-    resolve(names)
-      .then((values) => {
+    const proxyEnv = this.deps.proxyEnv ?? (() => Promise.reject(new Error(t.noProxyBay)));
+    (names.length ? resolve(names) : Promise.resolve({}))
+      .then(async (values) => {
+        // Closed or restarted meanwhile: a bind now would never be unbound.
+        if (!watch || !current()) return { values };
+        const merged = this.merged(session, values);
+        const inherited = Object.fromEntries(
+          CA_VARS.filter((k) => merged[k] !== undefined).map((k) => [k, merged[k]!]),
+        );
+        return { values, proxy: await proxyEnv(session.id, inherited) };
+      })
+      .then(({ values, proxy }) => {
         if (!current()) return;
-        this.spawnShell(session, live, values);
+        this.spawnShell(session, live, values, proxy);
         this.changed();
       })
       // Also a shell that fails to start after the answer: nobody else would catch it.
@@ -620,10 +671,15 @@ export class SessionManager {
       });
   }
 
-  private spawnShell(session: SessionRecord, live: Live, secrets: Record<string, string>): void {
+  private spawnShell(
+    session: SessionRecord,
+    live: Live,
+    secrets: Record<string, string>,
+    proxy?: ProxyAnswer,
+  ): void {
     const project = this.project(session.projectId);
     writeAgentConfig(session.worktreePath);
-    const env = this.environment(session, project, secrets);
+    const env = this.environment(session, project, secrets, proxy);
     const pty = this.deps.spawn({
       file: this.deps.shell.file,
       args: this.deps.shell.args,
@@ -635,6 +691,7 @@ export class SessionManager {
     });
     live.pty = pty;
     live.env = env;
+    live.watch = proxy !== undefined;
     pty.onData((data) => {
       if (live.pty !== pty) return; // a replaced or closed shell
       live.lastOutputAt = this.deps.now();
@@ -659,11 +716,8 @@ export class SessionManager {
     pty.kill();
   }
 
-  private environment(
-    session: SessionRecord,
-    project: Project,
-    secrets: Record<string, string>,
-  ): Record<string, string> {
+  /** Process environment with the session's values, before Hangar adds its own. */
+  private merged(session: SessionRecord, secrets: Record<string, string>): Record<string, string> {
     // Only a Hangar started inside Claude Code drops them; a service's API keys are for the agents.
     const insideAgent = process.env.CLAUDECODE !== undefined;
     const base = Object.fromEntries(
@@ -672,12 +726,21 @@ export class SessionManager {
           e[1] !== undefined && !(insideAgent && PARENT_AGENT_VAR.test(e[0])),
       ),
     );
-    const agent = this.deps.registerAgent(session.id);
     const values = Object.fromEntries(
       Object.entries(session.env).map(([k, v]) => [k, isSecretRef(v) ? secrets[v.secret]! : v]),
     );
-    const env = withCliPath({ ...base, ...values }, agent.cliDir);
-    return {
+    return { ...base, ...values };
+  }
+
+  private environment(
+    session: SessionRecord,
+    project: Project,
+    secrets: Record<string, string>,
+    proxy?: ProxyAnswer,
+  ): Record<string, string> {
+    const agent = this.deps.registerAgent(session.id);
+    const env = withCliPath(this.merged(session, secrets), agent.cliDir);
+    const result: Record<string, string> = {
       ...env,
       ...promptEnv(this.deps.shell.file, this.deps.prompt?.() ?? '', this.deps.dataDir, env),
       TERM: 'xterm-256color',
@@ -688,6 +751,8 @@ export class SessionManager {
       HANGAR_PROJECT: project.name,
       HANGAR_PORT_BASE: String(session.portBase),
     };
+    // Last, so they win over process and session values (ADR 0049).
+    return withProxy(result, proxy);
   }
 
   private project(id: string): Project {
@@ -743,6 +808,37 @@ export function withCliPath(
   const separator = platform === 'win32' ? ';' : ':';
   result.PATH = path ? `${cliDir}${separator}${path}` : cliDir;
   return result;
+}
+
+/**
+ * Applies the answer of `proxy.env` over `env` (ADR 0049): its variables win, on Windows over
+ * every spelling of their names; `gitConfig` goes after the inherited `GIT_CONFIG_*` entries.
+ * `env` is built anew at each start, so a restart does not append twice.
+ */
+export function withProxy(
+  env: Record<string, string>,
+  proxy: ProxyAnswer | undefined,
+  platform: NodeJS.Platform = process.platform,
+): Record<string, string> {
+  if (!proxy) return env;
+  const same = (a: string, b: string) =>
+    platform === 'win32' ? a.toUpperCase() === b.toUpperCase() : a === b;
+  const answer = { ...proxy.env };
+  if (proxy.gitConfig?.length) {
+    // The last spelling is the one Windows keeps: the session's values come after the process's.
+    const countKey = Object.keys(env).findLast((key) => same(key, 'GIT_CONFIG_COUNT'));
+    let count = Number(countKey && env[countKey]) || 0;
+    for (const [key, value] of proxy.gitConfig) {
+      answer[`GIT_CONFIG_KEY_${count}`] = key;
+      answer[`GIT_CONFIG_VALUE_${count}`] = value;
+      answer.GIT_CONFIG_COUNT = String(++count);
+    }
+  }
+  const names = Object.keys(answer);
+  const result = Object.fromEntries(
+    Object.entries(env).filter(([key]) => !names.some((n) => same(n, key))),
+  );
+  return { ...result, ...answer };
 }
 
 /** `{ secret: "<name>" }` with a name the secrets bay accepts (ADR 0021). */

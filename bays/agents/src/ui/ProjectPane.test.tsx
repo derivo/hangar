@@ -1,4 +1,4 @@
-import { act, render, screen, within } from '@testing-library/react';
+import { act, cleanup, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ProjectPane } from './ProjectPane';
@@ -34,18 +34,24 @@ const details: ProjectDetails = {
 
 function renderPane(
   sessions?: SessionView[],
-  over: { onMoveDown?: () => void; onMoveSession?: (id: string, index: number) => void } = {},
+  over: {
+    onMoveDown?: () => void;
+    onMoveSession?: (id: string, index: number) => void;
+    proxyBlock?: string;
+    project?: typeof project & { watchTraffic?: boolean };
+  } = {},
 ) {
   const api = {
     projectDetails: vi.fn(async () => details),
     deleteBranch: vi.fn(async () => {}),
     setProjectEnv: vi.fn(async () => {}),
     setProjectShared: vi.fn(async () => {}),
+    setProjectWatchTraffic: vi.fn(async () => {}),
     closeSession: vi.fn(async () => ({ worktreeRemoved: true })),
     secrets: vi.fn(async () => null),
   };
   const props = {
-    project,
+    project: over.project ?? project,
     sessions: sessions ?? [
       session({ id: 's1', description: 'Login', status: 'working' }),
       session({ id: 's2', branch: 'hangar/s2', portBase: 40_010 }),
@@ -95,6 +101,51 @@ describe('ProjectPane', () => {
     );
     await userEvent.click(box);
     expect(api.setProjectShared).toHaveBeenCalledWith('p1', true);
+  });
+
+  it('watches the traffic of new sessions, off by default; on needs the proxy (ADR 0049)', async () => {
+    const { api } = renderPane([
+      session({ id: 's1', description: 'Login', watchTraffic: true }),
+      session({ id: 's2', branch: 'hangar/s2', watchTraffic: true, watchActive: true }),
+    ]);
+    const box = screen.getByRole('checkbox', { name: 'Verkehr beobachten' });
+    expect(box).not.toBeChecked();
+    expect(box).toHaveAccessibleDescription(
+      'Neue Sessions dieses Projekts laufen über die Proxy-Bay, die ihre Anfragen zeigt.',
+    );
+    await userEvent.click(box);
+    expect(api.setProjectWatchTraffic).toHaveBeenCalledWith('p1', true);
+    // The wish of a session differs from its shell: it says when it applies.
+    const table = screen.getByRole('table', { name: 'Sessions' });
+    expect(within(table).getByRole('row', { name: /Login/ })).toHaveTextContent(
+      'gilt ab dem nächsten Start',
+    );
+    expect(within(table).getByRole('row', { name: /hangar\/s2/ })).not.toHaveTextContent(
+      'gilt ab dem nächsten Start',
+    );
+  });
+
+  it('keeps switching on disabled with the reason, switching off works', async () => {
+    const reason = 'Einschalten nicht möglich: mitmdump not found';
+    const { api } = renderPane(undefined, { proxyBlock: reason });
+    const box = screen.getByRole('checkbox', { name: 'Verkehr beobachten' });
+    expect(box).toHaveAttribute('aria-disabled', 'true');
+    expect(box).toHaveAccessibleDescription(
+      `Neue Sessions dieses Projekts laufen über die Proxy-Bay, die ihre Anfragen zeigt. ${reason}`,
+    );
+    await userEvent.click(box);
+    expect(box).not.toBeChecked();
+    expect(api.setProjectWatchTraffic).not.toHaveBeenCalled();
+    cleanup();
+    const next = renderPane(undefined, {
+      proxyBlock: reason,
+      project: { ...project, watchTraffic: true },
+    });
+    const on = screen.getByRole('checkbox', { name: 'Verkehr beobachten' });
+    expect(on).toBeChecked();
+    expect(on).not.toHaveAttribute('aria-disabled');
+    await userEvent.click(on);
+    expect(next.api.setProjectWatchTraffic).toHaveBeenCalledWith('p1', false);
   });
 
   it('lists the sessions with status, branch, ports and git state of their worktrees', async () => {
@@ -162,6 +213,7 @@ describe('ProjectPane', () => {
       deleteBranch: vi.fn(),
       setProjectEnv: vi.fn(),
       setProjectShared: vi.fn(),
+      setProjectWatchTraffic: vi.fn(),
       closeSession: vi.fn(),
       secrets: vi.fn(async () => []),
     };
@@ -248,6 +300,7 @@ describe('ProjectPane', () => {
           deleteBranch: vi.fn(),
           setProjectEnv: vi.fn(),
           setProjectShared: vi.fn(),
+          setProjectWatchTraffic: vi.fn(),
           closeSession: vi.fn(),
           secrets: vi.fn(async () => []),
         }}

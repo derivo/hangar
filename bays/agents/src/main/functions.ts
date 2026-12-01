@@ -219,7 +219,15 @@ export function provideFunctions(
       const project = projects.find((p) => p.id === s.projectId)!;
       // Same fallback as `labelSessions`.
       const name = s.description || s.branch || s.id.slice(0, 8);
-      return { projectId: project.id, project: project.name, name };
+      return {
+        projectId: project.id,
+        project: project.name,
+        name,
+        color: s.color ?? null,
+        status: s.status,
+        agent: s.agent ?? null,
+        watchActive: s.watchActive === true,
+      };
     },
     schema(SessionInfo),
   );

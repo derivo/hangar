@@ -119,6 +119,18 @@ describe('agent bay functions', () => {
       projectId,
       project: project.name,
       name: 'Login',
+      color: null,
+      status: 'idle',
+      agent: null,
+      watchActive: false,
+    });
+    // For the proxy bay (ADR 0049): tab color, status and whether the shell is watched.
+    manager.update(id, { color: 'red' });
+    manager.setStatus(id, 'working');
+    expect(await call('session.info', { sessionId: id }, board)).toMatchObject({
+      color: 'red',
+      status: 'working',
+      watchActive: false,
     });
     expect(await call('project.list', {}, board)).toEqual([
       { id: projectId, name: project.name, shared: false },

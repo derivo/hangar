@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import type { BayContext, BayMain } from '@hangar/sdk';
 import { allocatePortBase } from './ports';
 import { defaultShell, spawnNodePty, type SpawnPty } from './pty';
-import { SessionManager } from './sessions';
+import { SessionManager, type ProxyAnswer } from './sessions';
 import { provideFunctions } from './functions';
 import { SessionJobs } from './jobs';
 import { setLocale, t } from './messages';
@@ -48,6 +48,8 @@ export function createAgentsBay(
         setRunning: (count) => ctx.setRunning(count),
         resolveSecrets: (names) =>
           ctx.call<Record<string, string>>('dev.hangar.secrets/secret.resolve', { names }),
+        proxyEnv: (sessionId, inherited) =>
+          ctx.call<ProxyAnswer>('dev.hangar.proxy/proxy.env', { sessionId, inherited }),
         sessionClosed: (id) => jobs.removeAll(id),
       });
       const jobs = new SessionJobs(ctx, manager);
@@ -88,6 +90,11 @@ export function createAgentsBay(
       );
       // Passwords for the env form; `null` when the secrets bay is not there (ADR 0021).
       ui.handle('secrets', () => ctx.call('dev.hangar.secrets/secret.list').catch(() => null));
+      ui.handle('project.setWatchTraffic', (id, on) =>
+        manager.setProjectWatchTraffic(id as string, on === true),
+      );
+      // Engine state for the "Watch traffic" switches; `null` without the proxy bay (ADR 0049).
+      ui.handle('proxy', () => ctx.call('dev.hangar.proxy/proxy.status').catch(() => null));
       ui.handle('project.details', (id) => manager.projectDetails(id as string));
       ui.handle('project.deleteBranch', (id, branch) =>
         manager.deleteBranch(id as string, branch as string),

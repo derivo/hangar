@@ -1,8 +1,17 @@
-import { useEffect, useLayoutEffect, useRef, type KeyboardEvent } from 'react';
+import { useEffect, useId, useLayoutEffect, useRef, type KeyboardEvent } from 'react';
 
 export type MenuEntry =
   | { kind: 'item'; label: string; onSelect(): void; disabled?: boolean; danger?: boolean }
   | { kind: 'separator' }
+  /** On or off (menuitemcheckbox); `description` says why it is disabled or when it applies. */
+  | {
+      kind: 'check';
+      label: string;
+      checked: boolean;
+      onSelect(): void;
+      disabled?: boolean;
+      description?: string;
+    }
   /** A row of choices, one checked (menuitemradio); `color` paints the swatch. */
   | {
       kind: 'swatches';
@@ -21,8 +30,11 @@ interface Props {
 /** A context menu (WAI-ARIA menu): arrows, Home/End, Enter/Space; Escape, Tab or outside close it. */
 export function Menu({ label, at, entries, onClose }: Props) {
   const ref = useRef<HTMLDivElement>(null);
+  const id = useId();
   const items = () => [
-    ...ref.current!.querySelectorAll<HTMLElement>('[role=menuitem],[role=menuitemradio]'),
+    ...ref.current!.querySelectorAll<HTMLElement>(
+      '[role=menuitem],[role=menuitemradio],[role=menuitemcheckbox]',
+    ),
   ];
   useLayoutEffect(() => {
     const el = ref.current!;
@@ -89,6 +101,30 @@ export function Menu({ label, at, entries, onClose }: Props) {
     >
       {entries.map((entry, i) => {
         if (entry.kind === 'separator') return <div key={i} role="separator" />;
+        if (entry.kind === 'check')
+          return (
+            <div
+              key={i}
+              role="menuitemcheckbox"
+              tabIndex={-1}
+              aria-checked={entry.checked}
+              aria-disabled={entry.disabled || undefined}
+              aria-describedby={entry.description ? `${id}-${i}` : undefined}
+              className="menu-item"
+              onClick={() => choose(entry.onSelect, entry.disabled)}
+              onKeyDown={(e) => activate(e, entry.onSelect, entry.disabled)}
+            >
+              <span aria-hidden="true" className="menu-check">
+                {entry.checked ? '✓' : ''}
+              </span>
+              {entry.label}
+              {entry.description && (
+                <span id={`${id}-${i}`} hidden>
+                  {entry.description}
+                </span>
+              )}
+            </div>
+          );
         if (entry.kind === 'swatches')
           return (
             <div key={i} role="group" aria-label={entry.label} className="menu-swatches">

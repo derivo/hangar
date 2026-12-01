@@ -846,6 +846,27 @@ from the plan below:
 
 ### Step 3 – Sessions through the proxy
 
+**Done 2026-11-30** (`bays/proxy/src/main/index.test.ts` "proxy.env",
+`sessions.test.ts`; agent bay `sessions.test.ts` "watching traffic"; server test
+`watched sessions after a cold start`; `e2e/proxy.spec.ts` with a real
+mitmdump). Differences from the plan below:
+
+- `sessions.ts` asks only `session.info`; `project.list` (the order of the
+  projects) comes with the UI state of step 4, so the proxy bay's `uses` names
+  only `session.info` for now.
+- The answer of `proxy.env` is `{ env, bundle, caFile, gitConfig? }`: the
+  proxy variables in upper and lower case, the CA variables and
+  `GIT_HTTP_PROXY_AUTHMETHOD` in upper case only; `caFile` is the CA alone in
+  `bundles/<generation>/mitmproxy-ca-cert.pem` (for `curl.exe`).
+- Acceptance criterion 4 in part: without the flow store of step 4 there is
+  nowhere a flow could appear, and `flow.list` comes with step 4. The E2E test
+  instead shows that `curl` in the watched shell reaches a test server whose CA
+  only mitmproxy trusts, over the proxy's port (`%{remote_port}`), that the
+  server never sees `Proxy-Authorization`, and that a request to Hangar's MCP
+  URL goes to its own port. Like step 2 the test server listens on
+  `127.0.0.1`, so that one `curl` clears `NO_PROXY`. The flow under its project
+  and session and `flow.list` with two tokens move to step 4.
+
 - Proxy bay `proxy.env({ sessionId, inherited })`: only from
   `dev.hangar.agents` (bay caller, with or without `local-server:`), which
   fixes the origin key of the session; idempotent per session (same port
@@ -955,6 +976,10 @@ session, and unit tests for eviction by count and by bytes, rule
 parsing (invalid line named, default applies), first-match classification,
 filters, batching, pause (during the pause a request passes, nothing is stored
 or counted, the marker row appears on resume).
+Also the part of step 3's criterion 4 that needs the store: the E2E flow of a
+watched session appears under its project and session, the request to Hangar's
+MCP URL does not, and `flow.list` over MCP returns it with the session's token
+and not with another session's.
 
 ### Step 5 – UI
 

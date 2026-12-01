@@ -16,6 +16,8 @@ import type { BayContext } from '@hangar/sdk';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { WebSocketServer } from 'ws';
 import { Workspaces } from '@hangar/host';
+// Throw-away repository for the agent bay's stored session (never a real project).
+import { createTempRepo } from '../../../bays/agents/src/main/test-repo';
 // The relay is an app of its own; its tests import it the same way.
 import { startRelay } from '../../relay/src/relay';
 import { startServer, type RunningServer } from './server';
@@ -440,6 +442,98 @@ describe('ctx.onBaysStarted (ADR 0049)', () => {
     expect(started('dev.a').inActivate).toMatch(/Unknown function/);
     expect(started('dev.z').inActivate).toBe('dev.a');
     expect(started('dev.z').inListener).toBe('dev.a');
+  });
+});
+
+describe('watched sessions after a cold start (ADR 0049, step 3)', () => {
+  /** The bay of the repository with `main` as its main part; its manifest stays as it is. */
+  const repoBay = (id: string, folder: string, main: string) => {
+    const manifest = JSON.parse(
+      readFileSync(join(import.meta.dirname, `../../../bays/${folder}/manifest.json`), 'utf8'),
+    ) as Record<string, unknown>;
+    return bayRoot(id, main, { ...manifest, ui: 'index.html', icon: 'icon.svg', main: 'main.mjs' });
+  };
+  const source = (path: string) => JSON.stringify(join(import.meta.dirname, '../../../bays', path));
+
+  it('restores a stored watched session with its shell running through the proxy', async () => {
+    const g = globalThis as {
+      __coldSpawn?: { all: { options: { env: Record<string, string> } }[] };
+    };
+    delete g.__coldSpawn;
+    const data = mkdtempSync(join(tmpdir(), 'hangar-server-'));
+    const repo = createTempRepo('shop');
+    const agentsData = join(data, 'bays', 'dev.hangar.agents');
+    mkdirSync(agentsData, { recursive: true });
+    writeFileSync(
+      join(agentsData, 'state.json'),
+      JSON.stringify({
+        projects: [{ id: 'p1', name: 'shop', path: repo, watchTraffic: true }],
+        sessions: [
+          {
+            id: 's1',
+            projectId: 'p1',
+            worktreePath: repo,
+            branch: '',
+            description: 'Login',
+            status: 'idle',
+            env: {},
+            portBase: 41_000,
+            statusbar: [],
+            createdAt: '2026-11-30T00:00:00.000Z',
+            place: 'project',
+            watchTraffic: true,
+          },
+        ],
+      }),
+    );
+    // Agent bay with a fake terminal; proxy bay with a fake engine (no mitmdump needed).
+    const agents = repoBay(
+      'dev.hangar.agents',
+      'agents',
+      `import { createAgentsBay } from ${source('agents/src/main/index.ts')};
+      import { fakeSpawn } from ${source('agents/src/main/test-pty.ts')};
+      const spawn = (globalThis.__coldSpawn = fakeSpawn());
+      export default createAgentsBay(spawn, { file: '/bin/sh', args: [] }, '/nowhere');`,
+    );
+    const proxy = repoBay(
+      'dev.hangar.proxy',
+      'proxy',
+      `import { mkdirSync, writeFileSync } from 'node:fs';
+      import { createProxyBay } from ${source('proxy/src/main/index.ts')};
+      import { Ca } from ${source('proxy/src/main/ca.ts')};
+      const status = { state: 'running', version: '12.3.1', reason: null, listeners: 0,
+        warnings: { broken: 0, unknown: 0, overflow: 0, dropped: 0 } };
+      const engine = {
+        start: async () => {}, stop: async () => {}, restart: async () => {},
+        listen: async () => {}, unlisten: async () => {}, setCapture: async () => {},
+        ignore: async () => {}, status: () => status, onEvent: () => {}, onStatus: () => {},
+      };
+      export default createProxyBay(() => engine, {
+        ca: (dir) => {
+          const ca = new Ca(dir, () => 'ROOTS');
+          mkdirSync(ca.confdir, { recursive: true });
+          writeFileSync(ca.certFile, 'CA');
+          return ca;
+        },
+        find: () => 'mitmdump',
+      });`,
+    );
+    server = await startServer({
+      data,
+      host: '127.0.0.1',
+      port: 0,
+      roots: [],
+      bays: [agents, proxy],
+      log: () => {},
+    });
+    await vi.waitFor(() => expect(g.__coldSpawn?.all).toHaveLength(1), { timeout: 10_000 });
+    const env = g.__coldSpawn!.all[0]!.options.env;
+    expect(env.HTTPS_PROXY).toMatch(/^http:\/\/hangar:[0-9a-f]{32}@127\.0\.0\.1:\d+$/);
+    expect(env.NODE_EXTRA_CA_CERTS).toContain(join('dev.hangar.proxy', 'bundles', '1', 's1-'));
+    const scrollback = join(agentsData, 'scrollback', 's1.log');
+    expect(existsSync(scrollback) ? readFileSync(scrollback, 'utf8') : '').not.toContain(
+      'not started',
+    );
   });
 });
 

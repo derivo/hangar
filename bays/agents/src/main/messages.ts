@@ -26,6 +26,7 @@ const de = {
   shellNotRunning: 'Die Shell der Session läuft nicht',
   shellNotStarted: (reason: string) => `Shell nicht gestartet: ${reason}`,
   noSecretsBay: 'Passwörter nicht erreichbar',
+  noProxyBay: 'Proxy nicht erreichbar',
   commandMissing: 'Befehl fehlt',
   scheduleMissing: 'Zeitplan fehlt',
   invalidSchedule: (schedule: string) =>
@@ -59,6 +60,7 @@ const en: typeof de = {
   shellNotRunning: "The session's shell is not running",
   shellNotStarted: (reason) => `Shell not started: ${reason}`,
   noSecretsBay: 'Passwords not reachable',
+  noProxyBay: 'Proxy not reachable',
   commandMissing: 'Command is missing',
   scheduleMissing: 'Schedule is missing',
   invalidSchedule: (schedule) =>

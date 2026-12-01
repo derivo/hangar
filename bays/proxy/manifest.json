@@ -6,12 +6,19 @@
   "icon": "icon.svg",
   "ui": "dist/ui/index.html",
   "main": "dist/main/index.js",
+  "uses": ["dev.hangar.agents/session.info"],
   "functions": [
+    {
+      "name": "proxy.env",
+      "sensitive": false,
+      "bayOnly": true,
+      "description": "For the agent bay only: binds the proxy port of a watched session and returns its proxy and CA variables."
+    },
     {
       "name": "proxy.status",
       "sensitive": false,
       "bayOnly": true,
-      "description": "State of the proxy engine (mitmdump): stopped, starting, running, restarting or failed, with version, reason and counted warnings."
+      "description": "Whether the proxy engine (mitmdump) can serve watched sessions: running (also before its first start), missing or failed, with version and reason."
     }
   ],
   "settings": [
