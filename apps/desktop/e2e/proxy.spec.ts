@@ -69,9 +69,11 @@ async function proxyTool(token: string, mcpUrl: string, name: string, args = {})
       params: { name: `dev.hangar.proxy/${name}`, arguments: args },
     }),
   });
-  const { result } = (await res.json()) as {
-    result: { isError?: boolean; content: { text: string }[] };
+  const { result, error } = (await res.json()) as {
+    result?: { isError?: boolean; content: { text: string }[] };
+    error?: { message: string };
   };
+  if (!result) throw new Error(`${res.status} ${error?.message}`);
   if (result.isError) throw new Error(result.content[0]!.text);
   return JSON.parse(result.content[0]!.text) as unknown;
 }
@@ -234,8 +236,14 @@ test.describe(`a watched session${tools.missing ? ` (skipped: ${tools.missing})`
       expect(own.flows.map((f) => f.url)).toEqual([url]);
       await shell.getByRole('button', { name: 'Agents' }).click();
       await agents.getByRole('button', { name: 'Neue Session in shop' }).click();
-      const tokenB = await shellOutput(agents, 'echo "$HANGAR_TOKEN"', join(tmp, 'b'));
-      expect(tokenB).not.toBe(tokenA);
+      // A watched shell starts only after the proxy bay answered; keys typed while it starts
+      // can get lost (seen on CI and locally), so read the token again until it is one.
+      let tokenB = '';
+      await expect(async () => {
+        tokenB = await shellOutput(agents, 'echo "$HANGAR_TOKEN"', join(tmp, 'b'));
+        expect(tokenB).toMatch(/^\S{20,}$/);
+      }).toPass({ timeout: 60_000 });
+      expect(tokenB, 'token of the second session').not.toBe(tokenA);
       expect(await proxyTool(tokenB, mcpUrl, 'flow.list')).toEqual({ flows: [], more: false });
       await expect(proxyTool(tokenB, mcpUrl, 'flow.get', { id: own.flows[0]!.id })).rejects.toThrow(
         'Unknown flow',
