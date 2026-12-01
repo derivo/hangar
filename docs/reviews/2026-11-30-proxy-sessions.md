@@ -55,3 +55,22 @@ handled binds a new port nobody unbinds. Refusing ended keys would close it, but
 also refuse a session the agent bay unregisters and later starts again (a restored shell
 that failed to start); the leftover is a loopback port with a password no process holds,
 gone when the engine stops.
+
+## Decisions (2026-12-01)
+
+- The residual window above is accepted by the person and recorded as a known risk in the
+  threat model of ADR 0049.
+- `proxy.status` now answers in the shape of the roadmap, `{ engine: 'running' | 'missing'
+| 'failed', version?, reason? }`, instead of the shape of step 2.
+
+## Fourth pass (`proxy.status` in the roadmap shape)
+
+Codex, `-s read-only`, on the uncommitted delta. The mapping held (`stopped` with
+`mitmdump` found, `starting` and `running` give `running`; `restarting` and `failed` give
+`failed`; `stopped` without `mitmdump` gives `missing`), and no caller or document reads the
+old shape any more.
+
+| #   | Sev. | Finding                                                                                                                                                                       | Change                                                                                                                                                                       |
+| --- | ---- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 11  | P2   | `restarting` now blocks switching on, but the agent bay asked again only on mount and window focus: after the automatic restart the switch stays blocked until the next focus | Confirmed. `App.tsx` asks every 5 s while switching on is blocked. Test "asks again every 5 s while switching on is blocked, so a restarted engine unblocks it" (red before) |
+| 12  | P3   | The UI test covered neither `failed` nor an answer without `reason`                                                                                                           | Confirmed; the new test answers `{ engine: 'failed' }` and checks the fallback text "Einschalten nicht möglich: failed"                                                      |

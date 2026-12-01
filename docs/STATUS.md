@@ -499,7 +499,7 @@ after a cold start`: a stored watched session restores with proxy variables
   (fake engine and terminal). Unit: proxy bay `index.test.ts` ("proxy.env":
   bind before answer, same port again, new bundle path with other certificates
   and the old file unchanged, Windows `gitConfig`, unbind, 60 s before reuse,
-  origin keys, callers, `missing`), `sessions.test.ts`; agent bay
+  origin keys, callers, `proxy.status` as `{ engine, version?, reason? }`), `sessions.test.ts`; agent bay
   `sessions.test.ts` ("watching traffic": override of inherited `https_proxy` and
   `no_proxy=*`, no call when unwatched, failure blocks the start, last answer
   counts, `GIT_CONFIG_*` appended also on a restart, switched off it starts),

@@ -53,7 +53,7 @@ function setup(
     deleteBranch: vi.fn(async () => {}),
     setProjectEnv: vi.fn(async () => {}),
     secrets: vi.fn(async () => []),
-    proxyStatus: vi.fn(async () => ({ state: 'stopped', reason: null })),
+    proxyStatus: vi.fn(async () => ({ engine: 'running' })),
     createSession: vi.fn(async () => session),
     closeSession: vi.fn(),
     restart: vi.fn(),
@@ -199,10 +199,10 @@ describe('agents App', () => {
   it('disables switching on watching traffic with the reason the proxy bay gives (ADR 0049)', async () => {
     const proxyStatus = vi
       .fn()
-      .mockResolvedValueOnce({ state: 'missing', reason: 'mitmdump not found' })
+      .mockResolvedValueOnce({ engine: 'missing', reason: 'mitmdump not found' })
       .mockResolvedValueOnce(null)
       .mockRejectedValueOnce(new Error('offline'))
-      .mockResolvedValue({ state: 'running', reason: null });
+      .mockResolvedValue({ engine: 'running', version: '12.3.1' });
     setup(withProject, undefined, undefined, { proxyStatus });
     await userEvent.click(await screen.findByRole('button', { name: /^shop/ }));
     const box = await screen.findByRole('checkbox', { name: 'Verkehr beobachten' });
@@ -219,6 +219,30 @@ describe('agents App', () => {
     expect(box).toHaveAttribute('aria-disabled', 'true');
     fireEvent.focus(window);
     await waitFor(() => expect(box).not.toHaveAttribute('aria-disabled'));
+  });
+
+  it('asks again every 5 s while switching on is blocked, so a restarted engine unblocks it', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      const proxyStatus = vi
+        .fn()
+        .mockResolvedValueOnce({ engine: 'failed' })
+        .mockResolvedValue({ engine: 'running' });
+      setup(withProject, undefined, undefined, { proxyStatus });
+      await userEvent.click(await screen.findByRole('button', { name: /^shop/ }));
+      const box = await screen.findByRole('checkbox', { name: 'Verkehr beobachten' });
+      // Without a reason the state stands in.
+      await waitFor(() =>
+        expect(box).toHaveAccessibleDescription(/Einschalten nicht möglich: failed/),
+      );
+      await act(async () => void vi.advanceTimersByTime(5000));
+      await waitFor(() => expect(box).not.toHaveAttribute('aria-disabled'));
+      // Unblocked: no more questions.
+      await act(async () => void vi.advanceTimersByTime(15_000));
+      expect(proxyStatus).toHaveBeenCalledTimes(2);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('moves projects from the overview and by dragging in the tree', async () => {

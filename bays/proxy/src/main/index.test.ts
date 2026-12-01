@@ -40,8 +40,8 @@ function fakeEngine() {
     onEvent: vi.fn(),
     onStatus: (l: (s: EngineStatus) => void) => void statusListeners.push(l),
   } satisfies Engine;
-  const setState = (state: EngineStatus['state']) => {
-    current = status(state);
+  const setState = (state: EngineStatus['state'], more: Partial<EngineStatus> = {}) => {
+    current = { ...status(state), ...more };
     for (const l of statusListeners) l(current);
   };
   return { engine, setState };
@@ -94,7 +94,8 @@ describe('dev.hangar.proxy', () => {
       type: 'object',
       properties: {},
     });
-    expect(await call('proxy.status')).toMatchObject({ state: 'stopped' });
+    // Not started yet but startable: usable, so `running` for the agent bay.
+    expect(await call('proxy.status')).toEqual({ engine: 'running' });
     setState('running');
     expect(await invoke('status')).toMatchObject({ state: 'running' });
     expect(ctx.ui.send).toHaveBeenCalledWith(
@@ -135,7 +136,10 @@ describe('dev.hangar.proxy', () => {
     const { ctx, call } = fakeContext();
     ctx.settings.get.mockReturnValue('');
     await bay.activate(ctx);
-    expect(await call('proxy.status')).toMatchObject({ state: 'stopped', listeners: 0 });
+    // `mitmdump` may or may not be installed where the test runs.
+    expect(['running', 'missing']).toContain(
+      ((await call('proxy.status')) as { engine: string }).engine,
+    );
     await bay.deactivate?.();
   });
 });
@@ -362,19 +366,33 @@ describe('proxy.env (ADR 0049, step 3)', () => {
     await expect(proxyEnv(ctx, args)).resolves.toMatchObject({ env: expect.any(Object) });
   });
 
-  it('reports a missing mitmdump before the engine ever started', async () => {
+  it('answers in the shape of the roadmap: running, missing or failed, with version and reason', async () => {
     const { bay, ctx, call, setState } = setup({
       find: () => {
         throw new Error('mitmdump not found: install mitmproxy (uv tool install mitmproxy)');
       },
     });
     await bay.activate(ctx);
-    expect(await call('proxy.status')).toMatchObject({
-      state: 'missing',
+    expect(await call('proxy.status')).toEqual({
+      engine: 'missing',
       reason: 'mitmdump not found: install mitmproxy (uv tool install mitmproxy)',
     });
-    setState('failed');
-    expect(await call('proxy.status')).toMatchObject({ state: 'failed' });
+    setState('running', { version: '12.3.1' });
+    expect(await call('proxy.status')).toEqual({ engine: 'running', version: '12.3.1' });
+    setState('starting');
+    expect(await call('proxy.status')).toEqual({ engine: 'running' });
+    // An outage: proxied requests fail until the restart, so switching on waits too.
+    setState('restarting', { version: '12.3.1', reason: 'mitmdump exited (1)' });
+    expect(await call('proxy.status')).toEqual({
+      engine: 'failed',
+      version: '12.3.1',
+      reason: 'mitmdump exited (1)',
+    });
+    setState('failed', { reason: 'mitmproxy 11.0.0 is not supported (needs >=12.3,<13)' });
+    expect(await call('proxy.status')).toEqual({
+      engine: 'failed',
+      reason: 'mitmproxy 11.0.0 is not supported (needs >=12.3,<13)',
+    });
   });
 });
 

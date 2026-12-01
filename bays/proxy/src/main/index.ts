@@ -40,6 +40,13 @@ export interface ProxyEnv {
   gitConfig?: [string, string][];
 }
 
+/** What `proxy.status` answers other bays. */
+export interface ProxyStatus {
+  engine: 'running' | 'missing' | 'failed';
+  version?: string;
+  reason?: string;
+}
+
 export interface ProxyBayOptions {
   ca?: (dataDir: string) => Ca;
   find?: (setting: string) => string;
@@ -136,15 +143,24 @@ export function createProxyBay(
         }
       };
 
-      const status = () => {
+      /**
+       * For the agent bay (roadmap step 3): `running` also while stopped or starting, since the
+       * engine starts with the first watched session; an outage (`restarting`) counts as
+       * `failed`, its proxied requests fail meanwhile.
+       */
+      const status = (): ProxyStatus => {
         const s = current.status();
-        if (s.state !== 'stopped') return s;
-        // Not started yet: whether it could start is what the agent bay needs to know.
+        const more = {
+          ...(s.version && { version: s.version }),
+          ...(s.reason && { reason: s.reason }),
+        };
+        if (s.state === 'failed' || s.state === 'restarting') return { engine: 'failed', ...more };
+        if (s.state !== 'stopped') return { engine: 'running', ...more };
         try {
           find(String(ctx.settings.get('mitmdumpPath') ?? ''));
-          return s;
+          return { engine: 'running', ...more };
         } catch (e) {
-          return { ...s, state: 'missing' as const, reason: (e as Error).message };
+          return { engine: 'missing', reason: (e as Error).message };
         }
       };
       ctx.provide('proxy.status', status, { type: 'object', properties: {} });

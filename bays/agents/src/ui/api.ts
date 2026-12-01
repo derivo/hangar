@@ -40,7 +40,12 @@ export function agentsApi(hangar: HangarUiApi) {
     setProjectWatchTraffic: (id: string, on: boolean) =>
       hangar.invoke<void>('project.setWatchTraffic', id, on),
     /** State of the proxy engine; `null` without the proxy bay (ADR 0049). */
-    proxyStatus: () => hangar.invoke<{ state: string; reason: string | null } | null>('proxy'),
+    proxyStatus: () =>
+      hangar.invoke<{
+        engine: 'running' | 'missing' | 'failed';
+        version?: string;
+        reason?: string;
+      } | null>('proxy'),
     /** Projects other instances share (ADR 0030). */
     remote: () => hangar.invoke<RemoteProject[]>('remote'),
     onRemote: (l: (p: RemoteProject[]) => void) =>

@@ -18,7 +18,7 @@
       "name": "proxy.status",
       "sensitive": false,
       "bayOnly": true,
-      "description": "State of the proxy engine (mitmdump): stopped, starting, running, restarting or failed, with version, reason and counted warnings; missing when mitmdump cannot be found before the first start."
+      "description": "Whether the proxy engine (mitmdump) can serve watched sessions: running (also before its first start), missing or failed, with version and reason."
     }
   ],
   "settings": [

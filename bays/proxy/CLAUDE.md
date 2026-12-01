@@ -33,10 +33,10 @@ shows only the engine state (step 5).
 
 ## Functions
 
-| Function       | Who            | Effect                                                                                                                                  |
-| -------------- | -------------- | --------------------------------------------------------------------------------------------------------------------------------------- |
-| `proxy.env`    | agent bay only | `{ sessionId, inherited }` → `{ env, bundle, caFile, gitConfig? }`: binds the session's port, answers after the bind (ADR 0049, step 3) |
-| `proxy.status` | bays only      | `{ state, version, reason, listeners, warnings }` of the engine; before the first start `state: 'missing'` when `mitmdump` is not found |
+| Function       | Who            | Effect                                                                                                                                                               |
+| -------------- | -------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `proxy.env`    | agent bay only | `{ sessionId, inherited }` → `{ env, bundle, caFile, gitConfig? }`: binds the session's port, answers after the bind (ADR 0049, step 3)                              |
+| `proxy.status` | bays only      | `{ engine: 'running' \| 'missing' \| 'failed', version?, reason? }`: `running` also before the first start when `mitmdump` is found; `restarting` counts as `failed` |
 
 `proxy.env` accepts only the caller `{ kind: 'bay', bayId: 'dev.hangar.agents' }`
 or `{ kind: 'local-server', bayId: 'dev.hangar.agents' }` without a session; the

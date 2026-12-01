@@ -161,7 +161,7 @@ describe('agents bay main', () => {
     const bay = createAgentsBay(spawn);
     const { ctx, invoke } = fakeContext();
     await bay.activate(ctx);
-    const status = { state: 'stopped', version: null, reason: null };
+    const status = { engine: 'running', version: '12.3.1' };
     ctx.call.mockImplementation(async (target: string) =>
       target === 'dev.hangar.proxy/proxy.status'
         ? status

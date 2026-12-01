@@ -851,12 +851,6 @@ from the plan below:
 `watched sessions after a cold start`; `e2e/proxy.spec.ts` with a real
 mitmdump). Differences from the plan below:
 
-- `proxy.status` keeps the shape of step 2 (`{ state, version, reason,
-listeners, warnings }`) instead of `{ engine, version?, reason? }`; before
-  the first start it reports `state: 'missing'` with the reason when
-  `mitmdump` cannot be found. The agent bay disables switching on for no
-  proxy bay, `missing` and `failed`, and asks again when its window gets the
-  focus.
 - `sessions.ts` asks only `session.info`; `project.list` (the order of the
   projects) comes with the UI state of step 4, so the proxy bay's `uses` names
   only `session.info` for now.

@@ -334,6 +334,12 @@ kind: 'sse' | 'ws-text' | 'ws-binary', encoding: 'utf8' | 'base64', data }[]`;
   sent, also of programs it did not start itself in that shell.
 - Captured bodies can contain secrets the redaction misses. They stay in
   memory; detail view, copy and export warn.
+- Accepted (step 3, 2026-12-01): a `proxy.env` call whose handler runs only
+  after the session's end was handled binds a new loopback port that nobody
+  unbinds until the engine stops. Its password went only to a session that is
+  gone; refusing ended keys would also refuse a session the agent bay
+  unregisters and starts again. Review:
+  [reviews/2026-11-30-proxy-sessions.md](../reviews/2026-11-30-proxy-sessions.md).
 
 ## Consequences
 
