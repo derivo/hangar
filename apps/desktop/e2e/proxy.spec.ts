@@ -9,6 +9,7 @@ import {
   expect,
   test,
   agentsEnv,
+  answerDialog,
   bayPage,
   createRepo,
   launch,
@@ -32,10 +33,48 @@ test('the proxy bay shows its engine stopped until a session is watched', async 
       await page.emulateMedia({ colorScheme });
       expect(await violations(page), `proxy (${colorScheme})`).toEqual([]);
     }
+    // The settings of the flow store (step 4) in the app's settings.
+    await shell.getByRole('button', { name: 'Einstellungen' }).click();
+    await expect(
+      shell.getByRole('textbox', { name: 'Höchstzahl gespeicherter Anfragen' }),
+    ).toHaveValue('5000');
+    await expect(
+      shell.getByRole('textbox', { name: 'Höchstgröße des Speichers (MB)' }),
+    ).toHaveValue('200');
+    const rules = shell.getByRole('textbox', { name: 'Klassen (Regeln)' });
+    await expect(rules).toHaveValue('');
+    await expect(rules).toHaveAccessibleDescription(/Regeln durch ; getrennt/);
+    for (const colorScheme of ['light', 'dark'] as const) {
+      await shell.emulateMedia({ colorScheme });
+      expect(await violations(shell), `settings (${colorScheme})`).toEqual([]);
+    }
   } finally {
     await app.close();
   }
 });
+
+/** An MCP tool of the proxy bay, called as the agent holding `token`. */
+async function proxyTool(token: string, mcpUrl: string, name: string, args = {}) {
+  const res = await fetch(mcpUrl, {
+    method: 'POST',
+    headers: {
+      authorization: `Bearer ${token}`,
+      'content-type': 'application/json',
+      accept: 'application/json, text/event-stream',
+    },
+    body: JSON.stringify({
+      jsonrpc: '2.0',
+      id: 1,
+      method: 'tools/call',
+      params: { name: `dev.hangar.proxy/${name}`, arguments: args },
+    }),
+  });
+  const { result } = (await res.json()) as {
+    result: { isError?: boolean; content: { text: string }[] };
+  };
+  if (result.isError) throw new Error(result.content[0]!.text);
+  return JSON.parse(result.content[0]!.text) as unknown;
+}
 
 /** `mitmdump` and `openssl`, or why the test cannot run. */
 const tools = (() => {
@@ -75,7 +114,7 @@ function certificates(dir: string) {
 test.describe(`a watched session${tools.missing ? ` (skipped: ${tools.missing})` : ''}`, () => {
   test.skip(!!tools.missing, tools.missing);
 
-  test('runs through the proxy; Hangar’s MCP server stays direct (ADR 0049, step 3)', async () => {
+  test('runs through the proxy and shows its flows; Hangar’s MCP server stays direct (ADR 0049, steps 3 and 4)', async () => {
     const tmp = mkdtempSync(join(tmpdir(), 'hangar-e2e-proxy-'));
     // The test CA goes to mitmproxy only: the shell trusts the server only through the proxy.
     certificates(tmp);
@@ -104,7 +143,7 @@ test.describe(`a watched session${tools.missing ? ` (skipped: ${tools.missing})`
     );
     writeFileSync(join(userData, 'view.json'), JSON.stringify({ selected: 'dev.hangar.agents' }));
     const repo = createRepo('shop');
-    const { app } = await launch({ userData, bayDirs: [repoBays], env: agentsEnv() });
+    const { app, shell } = await launch({ userData, bayDirs: [repoBays], env: agentsEnv() });
     try {
       const agents = await bayPage(app, 'agents/dist/ui');
       await mockFolderPicker(app, repo);
@@ -166,6 +205,41 @@ test.describe(`a watched session${tools.missing ? ` (skipped: ${tools.missing})`
       await expect(item).toHaveAttribute('aria-checked', 'false');
       await expect(item).toHaveAccessibleDescription('gilt ab dem nächsten Start');
       await agents.keyboard.press('Escape');
+
+      // Step 4: the flow appears under its project and session, the MCP request does not.
+      const [tokenA, mcpUrl] = (
+        await shellOutput(agents, 'echo "$HANGAR_TOKEN $HANGAR_MCP_URL"', join(tmp, 'a'))
+      ).split(' ') as [string, string];
+      const url = `https://127.0.0.1:${port}/`;
+      await shell.getByRole('button', { name: 'Proxy' }).click();
+      const proxy = await bayPage(app, 'proxy/dist/ui');
+      type State = {
+        projects: { name: string; sessions: { key: string; counters: { requests: number } }[] }[];
+      };
+      const state = () => proxy.evaluate(() => window.hangar.invoke('state')) as Promise<State>;
+      await expect.poll(async () => (await state()).projects.map((p) => p.name)).toEqual(['shop']);
+      const [watchedSession] = (await state()).projects[0]!.sessions;
+      expect(watchedSession!.counters.requests).toBe(1);
+      const rows = (await proxy.evaluate(
+        (session) => window.hangar.invoke('flows', { session, limit: 10 }),
+        watchedSession!.key,
+      )) as { flows: { url: string; status: number; session: string }[] };
+      expect(rows.flows).toEqual([expect.objectContaining({ url, status: 200 })]);
+
+      // flow.list over MCP: the session's token gets the flow, another session's token not.
+      await answerDialog(app, 'Dauerhaft erlauben');
+      const own = (await proxyTool(tokenA, mcpUrl, 'flow.list')) as {
+        flows: { id: string; url: string }[];
+      };
+      expect(own.flows.map((f) => f.url)).toEqual([url]);
+      await shell.getByRole('button', { name: 'Agents' }).click();
+      await agents.getByRole('button', { name: 'Neue Session in shop' }).click();
+      const tokenB = await shellOutput(agents, 'echo "$HANGAR_TOKEN"', join(tmp, 'b'));
+      expect(tokenB).not.toBe(tokenA);
+      expect(await proxyTool(tokenB, mcpUrl, 'flow.list')).toEqual({ flows: [], more: false });
+      await expect(proxyTool(tokenB, mcpUrl, 'flow.get', { id: own.flows[0]!.id })).rejects.toThrow(
+        'Unknown flow',
+      );
     } finally {
       await app.close();
       upstream.close();

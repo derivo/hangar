@@ -13,7 +13,10 @@ export function fakeContext(dataDir = mkdtempSync(join(tmpdir(), 'hangar-proxy-'
     dataDir,
     hangarVersion: '0.1.0',
     locale: 'de',
-    provide: vi.fn((name: string, fn: BayFunction) => void functions.set(name, fn)),
+    provide: vi.fn(
+      (name: string, fn: BayFunction, _schema?: Record<string, unknown>): void =>
+        void functions.set(name, fn),
+    ),
     call: vi.fn(),
     notify: vi.fn(),
     setBadge: vi.fn(),

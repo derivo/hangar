@@ -504,10 +504,26 @@ after a cold start`: a stored watched session restores with proxy variables
   `no_proxy=*`, no call when unwatched, failure blocks the start, last answer
   counts, `GIT_CONFIG_*` appended also on a restart, switched off it starts),
   `functions.test.ts` (`session.info` fields), UI tests of `ProjectPane`,
-  `ProjectTree`, `App`. Not checked: flows under project and session and
-  `flow.list` (step 4, no store yet), Windows and Linux locally (CI), both agents
+  `ProjectTree`, `App`. Flows under project and session and `flow.list`: see
+  step 4 below. Not checked: Windows and Linux locally (CI), both agents
   through the proxy from a session, 200 % zoom by hand. Review:
   `docs/reviews/2026-11-30-proxy-sessions.md`.
+- **Proxy bay, flow store** (ADR 0049, step 4, 2026-12-01): `e2e/proxy.spec.ts`
+  with a real `mitmdump` 12.3.1 on macOS: after the watched session's `curl`, the
+  proxy bay's `state` lists project "shop" with that session and one request,
+  `flows` returns the flow with status 200; `flow.list` over MCP with the
+  session's token returns it, a second session's token gets an empty list and
+  `Unknown flow` for its id. Unit: `store.test.ts` (rule parsing with the default
+  on an invalid rule, first-match classification, eviction by count and by bytes,
+  filters, batching every 250 ms, pause with marker row, clear, SSE events, text
+  and binary WebSocket messages, `truncated` per direction, 100 000 characters per
+  direction, repeated header names, utf8/base64), `index.test.ts` "flows" (own
+  session only, origin keys, `No session`, `since`/`limit`/`more`, same redacted
+  detail as the UI, `state` in `project.list` order, UI filters, clear, pause,
+  settings) and a bus test that "For this session" does not reach a second
+  session. Not checked: Windows and Linux locally (CI), both agents through the
+  proxy, memory use with 5 000 real flows, the flow view (step 5). Review:
+  `docs/reviews/2026-12-01-proxy-flow-store.md`.
 - **Server in operation, phase 12** (ADR 0029): `pnpm test:container` builds the
   production image and checks with Docker Desktop (Linux arm64): runs as uid
   1000, `/data` with mode 700, health check `healthy`, agent bay loaded, no

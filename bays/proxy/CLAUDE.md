@@ -2,17 +2,23 @@
 
 Purpose: runs mitmproxy (`mitmdump`) as a local intercepting proxy for watched
 agent sessions and shows their traffic per project and session (ADR 0049,
-steps in `docs/roadmap.md`, "Proxy bay"). Built so far: the engine (step 2) and
-watched sessions through it (step 3). Flows are not stored yet (step 4), the UI
-shows only the engine state (step 5).
+steps in `docs/roadmap.md`, "Proxy bay"). Built so far: the engine (step 2),
+watched sessions through it (step 3) and the flow store with `flow.list` and
+`flow.get` for agents (step 4). The UI shows only the engine state (step 5);
+export, pass-through and CA renewal come with step 6.
 
 ## Layout
 
-- `manifest.json` – id, `proxy.env`, `proxy.status`, `uses`
-  `dev.hangar.agents/session.info`, settings `mitmdumpPath`, `upstreamCaFile`.
+- `manifest.json` – id, `proxy.env`, `proxy.status`, `flow.list`, `flow.get`,
+  `uses` `dev.hangar.agents/session.info` and `project.list`, settings
+  `maxFlows`, `maxMegabytes`, `rules`, `mitmdumpPath`, `upstreamCaFile`.
 - `src/main/index.ts` – `proxy.env` (ports per session, origin keys, 60 s
   before a freed port is used again), `proxy.status`, unbinding on
-  `onAgentSessionEnded`.
+  `onAgentSessionEnded`, `flow.list`/`flow.get`, the UI channels.
+- `src/main/store.ts` – `FlowStore`: ring buffer by count and bytes, flows by
+  id, bodies, stream chunks and messages up to 1 MB per direction (SSE split
+  into events), classes by `rules` (first match), counters per session key,
+  pause rows, new and changed flows to the UI every 250 ms.
 - `src/main/sessions.ts` – project, name, color, status, agent and
   `watchActive` per session key from `session.info`, at most every 5 s; an
   ended session keeps its last values.
@@ -37,6 +43,8 @@ shows only the engine state (step 5).
 | -------------- | -------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `proxy.env`    | agent bay only | `{ sessionId, inherited }` → `{ env, bundle, caFile, gitConfig? }`: binds the session's port, answers after the bind (ADR 0049, step 3)                              |
 | `proxy.status` | bays only      | `{ engine: 'running' \| 'missing' \| 'failed', version?, reason? }`: `running` also before the first start when `mitmdump` is found; `restarting` counts as `failed` |
+| `flow.list`    | own session    | `{ since?, classes?, text?, limit? }` → `{ flows, more }`, newest first (sensitive; `docs/mcp.md`)                                                                   |
+| `flow.get`     | own session    | `{ id }` → the flow with headers, bodies, messages, `truncated` (sensitive; `docs/mcp.md`)                                                                           |
 
 `proxy.env` accepts only the caller `{ kind: 'bay', bayId: 'dev.hangar.agents' }`
 or `{ kind: 'local-server', bayId: 'dev.hangar.agents' }` without a session; the
@@ -54,6 +62,23 @@ lost; an end waits for such a bind before it unbinds. A
 port bound, binding or unbinding is never handed out twice; the 60 s before reuse
 count from the end of the unbind.
 
+`flow.list` and `flow.get` accept only `{ kind: 'session', bayId: 'dev.hangar.agents' }`
+and `{ kind: 'local-server', bayId: 'dev.hangar.agents', sessionId }`; the key is
+`<origin>/<session id>` as for `proxy.env` (the port's key, set when it is bound and
+dropped when it is unbound). Another session's flow is `Unknown flow`, anything else
+`No session`. Both are `sensitive`, so "For this session" releases one session only.
+
+## UI channels
+
+`status` (engine, event `status`), `state` (engine, `paused`, `settingErrors`,
+projects in the order of `project.list` with their sessions and counters; asks
+`session.info` at most every 5 s per session), `flows({ project?, session?,
+classes?, text?, errorsOnly?, before?, limit })` (newest first, `session` is the
+key, `before` a time in ms, pause rows included), `flow.get(id)`, `clear({
+project?, session? })`, `pause(boolean)`. Events `flow` (new and changed rows,
+batched every 250 ms) and `state`. `export`, `passThrough` and `renewCa` come with
+step 6.
+
 ## Addon protocol
 
 Commands (stdin, `{ id, op, … }`): `listen { port, password }`,
@@ -69,6 +94,14 @@ Events (stdout): `hello { version }` at start, `flow.request`, `flow.response`
 
 ## Pitfalls
 
+- Settings are single-line text fields: rules are separated by `;` (or line
+  breaks). With an invalid rule the default rules apply and `state.settingErrors`
+  names it; invalid limits fall back to 5000 flows and 200 MB the same way. Rules
+  classify flows that start after the change.
+- Pause sets the store paused before `capture false` reaches the addon, so
+  nothing is stored even while the command travels. A flow open at the pause
+  that ends during it stays `open` (its end was not recorded).
+- Counters count what arrived; eviction keeps them, `clear` resets them.
 - mitmproxy `>=12.3,<13` only: the WebSocket limit wraps the private
   `WebsocketLayer.relay_messages`. Another version fails with the reason.
 - After the 1009 close frame the addon keeps reading each side and closes its

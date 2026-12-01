@@ -6,7 +6,16 @@ import { fileURLToPath } from 'node:url';
 import type { BayContext, BayMain, CallInfo } from '@hangar/sdk';
 import { Ca, CERT_VARS } from './ca';
 import { findMitmdump, MitmEngine, type Engine } from './engine';
-import { Sessions } from './sessions';
+import { Sessions, type SessionEntry } from './sessions';
+import {
+  DEFAULT_RULES,
+  FlowStore,
+  parseLimit,
+  parseRules,
+  type Counters,
+  type FlowSummary,
+  type StoredFlow,
+} from './store';
 
 /**
  * Copies the addon next to the built main part into the data folder: in the app it lies in
@@ -27,6 +36,8 @@ export function installAddon(
 
 /** Settings that change how mitmdump starts. */
 const ENGINE_SETTINGS = ['mitmdumpPath', 'upstreamCaFile'];
+/** Settings of the flow store. */
+const STORE_SETTINGS = ['maxFlows', 'maxMegabytes', 'rules'];
 
 /** What `proxy.env` answers the agent bay (ADR 0049, "Environment"). */
 export interface ProxyEnv {
@@ -80,6 +91,71 @@ function originOf({ caller }: CallInfo): string {
   throw new Error('proxy.env is only for the agent bay');
 }
 
+/**
+ * The session key of an agent calling `flow.list`/`flow.get`: only sessions of the agent bay,
+ * also through the local server, keyed like `proxy.env` (ADR 0049, "Own session only").
+ */
+function flowKey({ caller }: CallInfo): string {
+  if (caller.bayId === AGENTS && caller.kind === 'session') return `${AGENTS}/${caller.sessionId}`;
+  if (caller.bayId === AGENTS && caller.kind === 'local-server' && caller.sessionId)
+    return `local-server:${AGENTS}/${caller.sessionId}`;
+  throw new Error('No session');
+}
+
+/** Arguments of `flow.list`, checked: they come from an agent. */
+function parseListArgs(args: unknown) {
+  const { since, classes, text, limit = 50 } = (args ?? {}) as Record<string, unknown>;
+  const valid =
+    (since === undefined || (typeof since === 'string' && !Number.isNaN(Date.parse(since)))) &&
+    (classes === undefined ||
+      (Array.isArray(classes) && classes.every((c) => typeof c === 'string'))) &&
+    (text === undefined || typeof text === 'string') &&
+    Number.isInteger(limit) &&
+    (limit as number) >= 1 &&
+    (limit as number) <= 200;
+  if (!valid) throw new Error('Invalid arguments: since, classes, text, limit (1–200)');
+  return {
+    since: since === undefined ? undefined : Date.parse(since as string),
+    classes: classes as string[] | undefined,
+    text: text as string | undefined,
+    limit: limit as number,
+  };
+}
+
+/** What the UI's `state` lists per session. */
+export interface SessionState extends Partial<SessionEntry> {
+  key: string;
+  sessionId: string;
+  counters: Counters;
+}
+
+/** What the UI's `state` answers (roadmap step 4). */
+export interface ProxyState {
+  engine: ReturnType<Engine['status']>;
+  paused: boolean;
+  /** Invalid settings with the value that applies instead. */
+  settingErrors: string[];
+  /** In the order of the agent bay; sessions without a known project come last (id `null`). */
+  projects: {
+    id: string | null;
+    name: string | null;
+    counters: Counters;
+    sessions: SessionState[];
+  }[];
+}
+
+const sum = (all: Counters[]): Counters => {
+  const total: Counters = { requests: 0, bytesUp: 0, bytesDown: 0, errors: 0, classes: {} };
+  for (const c of all) {
+    total.requests += c.requests;
+    total.bytesUp += c.bytesUp;
+    total.bytesDown += c.bytesDown;
+    total.errors += c.errors;
+    for (const [k, n] of Object.entries(c.classes)) total.classes[k] = (total.classes[k] ?? 0) + n;
+  }
+  return total;
+};
+
 function parseArgs(args: unknown): { sessionId: string; inherited: Record<string, string> } {
   const { sessionId, inherited = {} } = (args ?? {}) as Record<string, unknown>;
   const valid =
@@ -124,8 +200,76 @@ export function createProxyBay(
       const taken = new Set<number>();
       /** Ports unbound recently, with the time the unbind ended. */
       const freed = new Map<number, number>();
+      /** Session key of every bound port: flows are keyed by it. */
+      const portKeys = new Map<number, string>();
+      /** Session keys that called `proxy.env`. */
+      const known = new Set<string>();
 
-      const bind = async (): Promise<{ port: number; password: string }> => {
+      const setting = (key: string) => String(ctx.settings.get(key) ?? '');
+      let settingErrors: string[] = [];
+      const limits = () => {
+        const flows = parseLimit('maxFlows', setting('maxFlows'), 5000);
+        const megabytes = parseLimit('maxMegabytes', setting('maxMegabytes'), 200);
+        const rules = parseRules(setting('rules') || DEFAULT_RULES);
+        settingErrors = [
+          ...[flows.error, megabytes.error].filter((e) => e !== undefined),
+          ...rules.errors.map((e) => `rules: ${e}`),
+        ];
+        return {
+          maxFlows: flows.value,
+          maxBytes: megabytes.value * 1024 * 1024,
+          rules: rules.rules,
+        };
+      };
+      /** Project order of the agent bay, from its last answer. */
+      let order: { id: string; name: string }[] = [];
+      const state = (): ProxyState => {
+        const projects = new Map<string | null, ProxyState['projects'][number]>();
+        for (const { id, name } of order)
+          projects.set(id, { id, name, counters: sum([]), sessions: [] });
+        for (const key of new Set([...known, ...store.keys()])) {
+          const info = sessions.get(key);
+          const projectId = info?.projectId ?? null;
+          let project = projects.get(projectId);
+          if (!project)
+            projects.set(
+              projectId,
+              (project = {
+                id: projectId,
+                name: info?.project ?? null,
+                counters: sum([]),
+                sessions: [],
+              }),
+            );
+          project.sessions.push({
+            ...info,
+            key,
+            sessionId: key.slice(key.indexOf('/') + 1),
+            counters: store.counters(key),
+          });
+        }
+        const list = [...projects.values()].filter((p) => p.sessions.length);
+        for (const p of list) p.counters = sum(p.sessions.map((s) => s.counters));
+        // Without a known project last.
+        list.sort((a, b) => Number(a.id === null) - Number(b.id === null));
+        return { engine: current.status(), paused: store.paused, settingErrors, projects: list };
+      };
+      const uiRow = (f: StoredFlow): FlowSummary & { session: string } => ({
+        ...store.summary(f),
+        session: f.key,
+      });
+      const store: FlowStore = new FlowStore({
+        keyOf: (port) => portKeys.get(port),
+        now,
+        onBatch: (flows) => {
+          ctx.ui.send('flow', flows.map(uiRow));
+          ctx.ui.send('state', state());
+        },
+        ...limits(),
+      });
+      current.onEvent((e) => store.receive(e));
+
+      const bind = async (key: string): Promise<{ port: number; password: string }> => {
         for (;;) {
           const port = await pickPort();
           const at = freed.get(port);
@@ -139,6 +283,7 @@ export function createProxyBay(
             taken.delete(port);
             throw e;
           }
+          portKeys.set(port, key);
           return { port, password };
         }
       };
@@ -173,7 +318,7 @@ export function createProxyBay(
           let binding = ports.get(key);
           let ready: Promise<unknown> = binding ?? Promise.resolve();
           if (!binding) {
-            binding = bind();
+            binding = bind(key);
             ports.set(key, binding);
             // A failed bind is not kept: the next shell start tries again.
             binding.catch(() => ports.get(key) === binding && ports.delete(key));
@@ -186,6 +331,7 @@ export function createProxyBay(
           }
           const { port, password } = await binding;
           await ready;
+          known.add(key);
           void sessions.refresh(key, sessionId);
           const bundle = ca.bundle(sessionId, inherited);
           const url = `http://hangar:${password}@127.0.0.1:${port}`;
@@ -228,16 +374,99 @@ export function createProxyBay(
               .unlisten(port)
               .catch((e: Error) => console.warn(`[proxy] unlisten ${port}: ${e.message}`))
               .finally(() => {
+                portKeys.delete(port);
                 taken.delete(port);
                 freed.set(port, now());
               }),
           () => {},
         );
       });
+      const own = (args: unknown, info: CallInfo) => {
+        const key = flowKey(info);
+        const { id } = (args ?? {}) as { id?: unknown };
+        const flow = typeof id === 'string' ? store.get(id) : undefined;
+        if (!flow || flow.key !== key) throw new Error('Unknown flow');
+        return store.detail(flow);
+      };
+      ctx.provide(
+        'flow.list',
+        (args, info) => {
+          const key = flowKey(info);
+          const q = parseListArgs(args);
+          const { flows, more } = store.query({ ...q, match: (k) => k === key });
+          return { flows: (flows as StoredFlow[]).map((f) => store.summary(f)), more };
+        },
+        {
+          type: 'object',
+          properties: {
+            since: { type: 'string', description: 'ISO 8601; only flows started after it' },
+            classes: { type: 'array', items: { type: 'string' } },
+            text: { type: 'string', description: 'Part of method or URL' },
+            limit: { type: 'integer', minimum: 1, maximum: 200 },
+          },
+        },
+      );
+      ctx.provide('flow.get', own, {
+        type: 'object',
+        properties: { id: { type: 'string' } },
+        required: ['id'],
+      });
+
       // The UI shows the engine itself; the install hint comes with step 5.
       ctx.ui.handle('status', () => current.status());
       current.onStatus((s) => ctx.ui.send('status', s));
+      ctx.ui.handle('state', async () => {
+        const keys = [...new Set([...known, ...store.keys()])];
+        await Promise.all(keys.map((k) => sessions.refresh(k, k.slice(k.indexOf('/') + 1))));
+        try {
+          order = (await ctx.call('dev.hangar.agents/project.list', {})) as typeof order;
+        } catch {
+          // The agent bay is not there (yet): the last order holds.
+        }
+        return state();
+      });
+      ctx.ui.handle('flows', (args) => {
+        const { project, session, ...q } = (args ?? {}) as {
+          project?: string;
+          session?: string;
+          classes?: string[];
+          text?: string;
+          errorsOnly?: boolean;
+          before?: number;
+          limit?: number;
+        };
+        const match = (key: string) =>
+          (!session || key === session) && (!project || sessions.get(key)?.projectId === project);
+        const { flows, more } = store.query({ ...q, limit: q.limit ?? 200, match, markers: true });
+        return { flows: flows.map((e) => store.marker(e) ?? uiRow(e as StoredFlow)), more };
+      });
+      ctx.ui.handle('flow.get', (id) => {
+        const flow = typeof id === 'string' ? store.get(id) : undefined;
+        if (!flow) throw new Error('Unknown flow');
+        return store.detail(flow);
+      });
+      ctx.ui.handle('clear', (args) => {
+        const { project, session } = (args ?? {}) as { project?: string; session?: string };
+        store.clear(
+          project || session
+            ? (key) => key === session || (!!project && sessions.get(key)?.projectId === project)
+            : undefined,
+        );
+        ctx.ui.send('state', state());
+      });
+      ctx.ui.handle('pause', async (on) => {
+        // Stored nothing from now on; the addon stops sending once it has the command.
+        if (on) store.pause(true);
+        await current.setCapture(!on);
+        if (!on) store.pause(false);
+        ctx.ui.send('state', state());
+      });
       ctx.settings.onChange(({ key }) => {
+        if (STORE_SETTINGS.includes(key)) {
+          store.configure(limits());
+          ctx.ui.send('state', state());
+          return;
+        }
         if (!ENGINE_SETTINGS.includes(key) || current.status().state === 'stopped') return;
         current.restart().catch((e: Error) => console.warn(`[proxy] restart: ${e.message}`));
       });
