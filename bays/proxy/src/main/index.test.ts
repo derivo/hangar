@@ -715,7 +715,7 @@ describe('flows (ADR 0049, step 4)', () => {
     const values: Record<string, string> = {
       maxFlows: '2',
       maxMegabytes: 'viel',
-      rules: 'eigene example.com/a1\nkaputt',
+      rules: 'eigene example.com/a3\nkaputt',
     };
     const s = setup({ now: () => T0 });
     s.ctx.settings.get.mockImplementation((key: string) => values[key]);
@@ -740,9 +740,9 @@ describe('flows (ADR 0049, step 4)', () => {
     const flows = (await s.invoke('flows', { limit: 10 })) as {
       flows: { id: string; class: string }[];
     };
-    // maxFlows 2 holds; the broken rules fall back to the defaults.
+    // maxFlows 2 holds; the invalid rule is skipped, the valid one applies.
     expect(flows.flows.map((f) => [f.id, f.class])).toEqual([
-      ['a3', 'other'],
+      ['a3', 'eigene'],
       ['a2', 'other'],
     ]);
     expect(((await s.invoke('state')) as { settingErrors: string[] }).settingErrors).toEqual([

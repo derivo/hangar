@@ -43,8 +43,8 @@ export interface Rule {
 const RULE = /^([\w-]+)\s+((?:\*\.)?[a-z0-9-]+(?:\.[a-z0-9-]+)*)(\/\S*)?$/i;
 
 /**
- * One rule per line or separated by `;` (the settings field has one line); with an invalid
- * rule the default rules apply and the rule is named.
+ * One rule per line or separated by `;` (the settings field has one line). An invalid rule is
+ * named and skipped; without any valid rule (empty or all invalid) the default rules apply.
  */
 export function parseRules(text: string): { rules: Rule[]; errors: string[] } {
   const rules: Rule[] = [];
@@ -56,7 +56,7 @@ export function parseRules(text: string): { rules: Rule[]; errors: string[] } {
     if (m) rules.push({ cls: m[1]!, host: m[2]!.toLowerCase(), path: m[3] ?? '' });
     else errors.push(`Rule ${i + 1}: ${line}`);
   });
-  return errors.length ? { rules: parseRules(DEFAULT_RULES).rules, errors } : { rules, errors };
+  return { rules: rules.length ? rules : parseRules(DEFAULT_RULES).rules, errors };
 }
 
 /** A text setting holding a positive whole number; empty means the default. */

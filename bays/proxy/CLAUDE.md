@@ -97,9 +97,10 @@ Events (stdout): `hello { version }` at start, `flow.request`, `flow.response`
 ## Pitfalls
 
 - Settings are single-line text fields: rules are separated by `;` (or line
-  breaks). With an invalid rule the default rules apply and `state.settingErrors`
-  names it; invalid limits fall back to 5000 flows and 200 MB the same way. Rules
-  classify flows that start after the change.
+  breaks). An invalid rule is skipped and named in `state.settingErrors`; the
+  valid ones stay active. Empty, or without a single valid rule, the default
+  rules apply. An invalid limit falls back to 5000 flows or 200 MB and is named
+  the same way. Rules classify flows that start after the change.
 - Pause sets the store paused before `capture false` reaches the addon, so
   nothing is stored even while the command travels. A flow open at the pause
   that ends during it stays `open` (its end was not recorded).

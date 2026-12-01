@@ -56,7 +56,7 @@ test-first:
 | --- | ---- | -------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------- |
 | 20  | P2   | Fix 18 incomplete: a request body that evicts its own flow skips the orphan update (early return for `flow.request`) | The new flow's orphan is updated after the request as well. Test "20" |
 
-Fix 20 (one call in `start()`) was not given to Codex again.
+Fix 20 (one call in `start()`) is checked in the fifth pass below.
 
 ## No finding
 
@@ -68,3 +68,20 @@ Codex was asked for concrete bugs only and reported none on these points of its 
   a freed port is not handed out for 60 s.
 - Redaction: agents get the same `detail()` as the UI; URLs and headers are redacted by the
   addon before they reach the store; bodies are not redacted, which the tool descriptions say.
+
+## Decisions (2026-12-01)
+
+- Rules are separated by `;` as well as by line breaks (the settings field has one line):
+  confirmed.
+- An invalid rule is skipped and named in `state.settingErrors`; the valid rules stay active.
+  The default rules apply only when the setting is empty or no rule is valid (before: any
+  invalid rule replaced all custom rules with the defaults). Tests "parses one rule per line or
+  per `;`; an invalid one is named and skipped", "takes the default rules when the setting is
+  empty or no rule is valid" and "applies the limits and rules of the settings; names invalid
+  ones" (red before the change).
+
+## Fifth pass (rule change and fix 20)
+
+Codex, `-s read-only`, on the uncommitted rule change and on fix 20 of the last commit: no
+finding. It ran the store tests and 84 more eviction and pause cases in its own script
+without failures and found the changed documentation in line with the code.

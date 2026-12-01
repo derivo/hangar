@@ -8,7 +8,6 @@ import { Ca, CERT_VARS } from './ca';
 import { findMitmdump, MitmEngine, type Engine } from './engine';
 import { Sessions, type SessionEntry } from './sessions';
 import {
-  DEFAULT_RULES,
   FlowStore,
   parseLimit,
   parseRules,
@@ -210,7 +209,7 @@ export function createProxyBay(
       const limits = () => {
         const flows = parseLimit('maxFlows', setting('maxFlows'), 5000);
         const megabytes = parseLimit('maxMegabytes', setting('maxMegabytes'), 200);
-        const rules = parseRules(setting('rules') || DEFAULT_RULES);
+        const rules = parseRules(setting('rules'));
         settingErrors = [
           ...[flows.error, megabytes.error].filter((e) => e !== undefined),
           ...rules.errors.map((e) => `rules: ${e}`),

@@ -934,9 +934,11 @@ name, color, status, agent, watchActive, ended }` via `session.info` and
 mitmdump). Differences from the plan below:
 
 - The settings field is one line, so rules are separated by `;` as well as by
-  line breaks. An invalid rule (or limit) is named in `state.settingErrors`, and
-  then the default rules (or limit) apply as a whole. Rules classify flows that
-  start after a change; counters keep the classes they counted.
+  line breaks (decided 2026-12-01). An invalid rule is skipped and named in
+  `state.settingErrors`; the valid ones stay active. When the setting is empty
+  or no rule is valid, the default rules apply. An invalid limit is named the
+  same way and its default applies. Rules classify flows that start after a
+  change; counters keep the classes they counted.
 - `export`, `passThrough` and `renewCa` come with step 6, which holds their
   logic; step 4 has `state`, `flows`, `flow.get`, `clear`, `pause` and the
   events `state` and `flow`.

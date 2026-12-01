@@ -58,8 +58,8 @@
       "default": "",
       "label": { "de": "Klassen (Regeln)", "en": "Classes (rules)" },
       "description": {
-        "de": "Regeln durch ; getrennt: Klasse Host[/Pfad], Host genau oder *.domain; die erste passende gilt, sonst „other“. Leer oder mit einer ungültigen Regel: die Standardregeln.",
-        "en": "Rules separated by ;: class host[/path], host exact or *.domain; the first match wins, else “other”. Empty or with an invalid rule: the default rules."
+        "de": "Regeln durch ; getrennt: Klasse Host[/Pfad], Host genau oder *.domain; die erste passende gilt, sonst „other“. Ungültige Regeln werden übersprungen und genannt. Leer oder ohne gültige Regel: die Standardregeln.",
+        "en": "Rules separated by ;: class host[/path], host exact or *.domain; the first match wins, else “other”. Invalid rules are skipped and named. Empty or without a valid rule: the default rules."
       }
     },
     {

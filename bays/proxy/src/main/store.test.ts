@@ -64,7 +64,7 @@ function setup(options: Partial<StoreOptions> = {}) {
 }
 
 describe('parseRules', () => {
-  it('parses one rule per line or per `;` and names invalid ones; then the default applies', () => {
+  it('parses one rule per line or per `;`; an invalid one is named and skipped', () => {
     const own = parseRules('model-api api.example.com/v1\n\n  telemetry   *.example.org  ;');
     expect(own).toEqual({
       rules: [
@@ -79,9 +79,20 @@ describe('parseRules', () => {
       'Rule 3: x host/a b',
       'Rule 4: packages *bad',
     ]);
-    expect(broken.rules).toEqual(parseRules(DEFAULT_RULES).rules);
+    // The valid rules stay; no fallback to the defaults.
+    expect(broken.rules).toEqual([{ cls: 'model-api', host: 'api.example.com', path: '' }]);
     expect(parseRules(DEFAULT_RULES).errors).toEqual([]);
     expect(parseRules(DEFAULT_RULES).rules).toHaveLength(13);
+  });
+
+  it('takes the default rules when the setting is empty or no rule is valid', () => {
+    const defaults = parseRules(DEFAULT_RULES).rules;
+    expect(parseRules('')).toEqual({ rules: defaults, errors: [] });
+    expect(parseRules(' ;\n ')).toEqual({ rules: defaults, errors: [] });
+    expect(parseRules('kaputt;auch kaputt/x y')).toEqual({
+      rules: defaults,
+      errors: ['Rule 1: kaputt', 'Rule 2: auch kaputt/x y'],
+    });
   });
 
   it('takes positive whole numbers for the limits, else the default with the reason', () => {

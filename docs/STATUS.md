@@ -513,8 +513,8 @@ after a cold start`: a stored watched session restores with proxy variables
   proxy bay's `state` lists project "shop" with that session and one request,
   `flows` returns the flow with status 200; `flow.list` over MCP with the
   session's token returns it, a second session's token gets an empty list and
-  `Unknown flow` for its id. Unit: `store.test.ts` (rule parsing with the default
-  on an invalid rule, first-match classification, eviction by count and by bytes,
+  `Unknown flow` for its id. Unit: `store.test.ts` (rule parsing: an invalid rule
+  skipped and named, the defaults when empty or none is valid; first-match classification, eviction by count and by bytes,
   filters, batching every 250 ms, pause with marker row, clear, SSE events, text
   and binary WebSocket messages, `truncated` per direction, 100 000 characters per
   direction, repeated header names, utf8/base64), `index.test.ts` "flows" (own
