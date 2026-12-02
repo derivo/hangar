@@ -40,7 +40,8 @@ password store itself stays closed to them.
 - **Proxy bay** (`bays/proxy`, `dev.hangar.proxy`, in progress, ADR 0049):
   runs mitmproxy (`mitmdump`, installed separately) as a local intercepting
   proxy for watched agent sessions and keeps their flows in memory (agents read
-  their own with `flow.list`/`flow.get`); the flow view follows.
+  their own with `flow.list`/`flow.get`) and shows them by project and session;
+  export, pass-through and CA renewal follow.
 - **Password bay** (`bays/secrets`, `dev.hangar.secrets`): passwords and tokens
   encrypted with the system keychain; they reach a session's shell as
   environment variables, agents cannot list or read the store (ADR 0021).

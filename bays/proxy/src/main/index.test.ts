@@ -370,7 +370,7 @@ describe('proxy.env (ADR 0049, step 3)', () => {
   });
 
   it('answers in the shape of the roadmap: running, missing or failed, with version and reason', async () => {
-    const { bay, ctx, call, setState } = setup({
+    const { bay, ctx, call, invoke, setState } = setup({
       find: () => {
         throw new Error('mitmdump not found: install mitmproxy (uv tool install mitmproxy)');
       },
@@ -379,6 +379,11 @@ describe('proxy.env (ADR 0049, step 3)', () => {
     expect(await call('proxy.status')).toEqual({
       engine: 'missing',
       reason: 'mitmdump not found: install mitmproxy (uv tool install mitmproxy)',
+    });
+    // The UI shows the install hint from its state (step 5).
+    ctx.call.mockResolvedValue([]);
+    expect(await invoke('state')).toMatchObject({
+      missing: 'mitmdump not found: install mitmproxy (uv tool install mitmproxy)',
     });
     setState('running', { version: '12.3.1' });
     expect(await call('proxy.status')).toEqual({ engine: 'running', version: '12.3.1' });
@@ -633,6 +638,8 @@ describe('flows (ADR 0049, step 4)', () => {
     expect(state.engine.state).toBe('running');
     expect(state.paused).toBe(false);
     expect(state.settingErrors).toEqual([]);
+    // Step 5: the install hint and the UI's row limit.
+    expect(state).toMatchObject({ missing: null, maxFlows: 5000 });
     expect(state.projects.map((p) => [p.name, p.sessions.map((s) => s.key)])).toEqual([
       ['blog', ['dev.hangar.agents/s2']],
       ['shop', ['dev.hangar.agents/s1', 'local-server:dev.hangar.agents/s1']],

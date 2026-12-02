@@ -134,6 +134,10 @@ export interface ProxyState {
   paused: boolean;
   /** Invalid settings with the value that applies instead. */
   settingErrors: string[];
+  /** Why `mitmdump` cannot be found, for the install hint; `null` when it can. */
+  missing: string | null;
+  /** The store's row limit: the UI keeps no more rows than that. */
+  maxFlows: number;
   /** In the order of the agent bay; sessions without a known project come last (id `null`). */
   projects: {
     id: string | null;
@@ -206,6 +210,7 @@ export function createProxyBay(
 
       const setting = (key: string) => String(ctx.settings.get(key) ?? '');
       let settingErrors: string[] = [];
+      let maxFlows = 5000;
       const limits = () => {
         const flows = parseLimit('maxFlows', setting('maxFlows'), 5000);
         const megabytes = parseLimit('maxMegabytes', setting('maxMegabytes'), 200);
@@ -214,6 +219,7 @@ export function createProxyBay(
           ...[flows.error, megabytes.error].filter((e) => e !== undefined),
           ...rules.errors.map((e) => `rules: ${e}`),
         ];
+        maxFlows = flows.value;
         return {
           maxFlows: flows.value,
           maxBytes: megabytes.value * 1024 * 1024,
@@ -251,7 +257,15 @@ export function createProxyBay(
         for (const p of list) p.counters = sum(p.sessions.map((s) => s.counters));
         // Without a known project last.
         list.sort((a, b) => Number(a.id === null) - Number(b.id === null));
-        return { engine: current.status(), paused: store.paused, settingErrors, projects: list };
+        const s = status();
+        return {
+          engine: current.status(),
+          paused: store.paused,
+          settingErrors,
+          missing: s.engine === 'missing' ? (s.reason ?? null) : null,
+          maxFlows,
+          projects: list,
+        };
       };
       const uiRow = (f: StoredFlow): FlowSummary & { session: string } => ({
         ...store.summary(f),
@@ -411,7 +425,6 @@ export function createProxyBay(
         required: ['id'],
       });
 
-      // The UI shows the engine itself; the install hint comes with step 5.
       ctx.ui.handle('status', () => current.status());
       current.onStatus((s) => ctx.ui.send('status', s));
       ctx.ui.handle('state', async () => {

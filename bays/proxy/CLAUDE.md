@@ -4,8 +4,8 @@ Purpose: runs mitmproxy (`mitmdump`) as a local intercepting proxy for watched
 agent sessions and shows their traffic per project and session (ADR 0049,
 steps in `docs/roadmap.md`, "Proxy bay"). Built so far: the engine (step 2),
 watched sessions through it (step 3) and the flow store with `flow.list` and
-`flow.get` for agents (step 4). The UI shows only the engine state (step 5);
-export, pass-through and CA renewal come with step 6.
+`flow.get` for agents (step 4) and the flow view (step 5); export, pass-through
+and CA renewal come with step 6.
 
 ## Layout
 
@@ -37,7 +37,9 @@ export, pass-through and CA renewal come with step 6.
   bundled roots, each once, minus roots the keychain denies), session bundles
   `bundles/<generation>/<session>-<hash>.pem`, the CA alone next to them
   (`caOnly()`, for `curl.exe`), `renew()`.
-- `src/ui/` – status line of the engine.
+- `src/ui/` – the flow view (step 5): `App.tsx` (header with engine and pause,
+  sessions by project, filters, virtual table), `Detail.tsx` (tabs), `format.ts`
+  (sizes, times, redaction marks, JSON, curl), `api.ts` (channels), `messages.ts`.
 
 ## Functions
 
@@ -73,7 +75,7 @@ dropped when it is unbound). Another session's flow is `Unknown flow`, anything 
 ## UI channels
 
 `status` (engine, event `status`), `state` (engine, `paused`, `settingErrors`,
-projects in the order of `project.list` with their sessions and counters; asks
+`missing` (why `mitmdump` is not found, else `null`), `maxFlows`, projects in the order of `project.list` with their sessions and counters; asks
 `session.info` at most every 5 s per session), `flows({ project?, session?,
 classes?, text?, errorsOnly?, before?, limit })` (newest first, `session` is the
 key, `before` a time in ms, pause rows included), `flow.get(id)`, `clear({
@@ -95,6 +97,16 @@ Events (stdout): `hello { version }` at start, `flow.request`, `flow.response`
 `tls.failed`, `dropped { count }`, `warning`. Types: `src/main/protocol.ts`.
 
 ## Pitfalls
+
+- UI: flows are untrusted. Render URLs, headers, bodies and messages as React text
+  only, never as HTML. Redacted values are the addon's mask `•••• (N chars)`;
+  `splitRedacted()` marks them.
+- UI: the table is virtual with a fixed row height (`ROW` in `App.tsx`, 28 px in
+  `styles.css`): change both together. Selecting a row changes only attributes, so
+  focus stays on its button; only one row button is in the Tab order.
+- UI: the E2E test (`e2e/proxy-ui.spec.ts`) runs a fake `mitmdump`
+  (`e2e/fixtures/fake-mitmdump.mjs`) through the setting `mitmdumpPath`; the test's
+  lines become addon events.
 
 - Settings are single-line text fields: rules are separated by `;` (or line
   breaks). An invalid rule is skipped and named in `state.settingErrors`; the
