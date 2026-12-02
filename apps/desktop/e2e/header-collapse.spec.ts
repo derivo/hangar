@@ -1,6 +1,7 @@
 import {
   expect,
   test,
+  type Locator,
   type Page,
   agentsEnv,
   bayPage,
@@ -11,13 +12,13 @@ import {
   violations,
 } from './helpers';
 
-/** Rows the shell sees in the focused field, read with `stty size`. */
-async function rows(bay: Page): Promise<number> {
+/** Rows the shell sees in the terminal within `scope`, read with `stty size`. */
+async function rows(bay: Page, scope: Page | Locator = bay): Promise<number> {
   let rows = 0;
   await expect(async () => {
-    await bay.locator('.xterm-helper-textarea').focus();
+    await scope.locator('.xterm-helper-textarea').focus();
     await bay.keyboard.type('clear; stty size\n');
-    const text = (await bay.locator('.xterm-rows').innerText()).trim();
+    const text = (await scope.locator('.xterm-rows').innerText()).trim();
     rows = Number(text.split(/\s+/)[0]);
     expect(rows).toBeGreaterThan(0);
   }).toPass({ timeout: 10_000 });
@@ -29,6 +30,10 @@ test('the session header collapses to its first row for all sessions and stays s
   const env = agentsEnv();
   const first = await launch({ bayDirs: [repoBays], env });
   const { app, shell } = first;
+  // Room for two fields of 60 × 16 side by side, as in grid.spec.ts.
+  await app.evaluate(({ BrowserWindow }) =>
+    BrowserWindow.getAllWindows()[0]!.setBounds({ x: 0, y: 0, width: 1728, height: 1080 }),
+  );
   await shell.getByRole('button', { name: 'Agents' }).click();
   const bay = await bayPage(app, 'agents/dist/ui');
   await mockFolderPicker(app, repo);
@@ -68,25 +73,30 @@ test('the session header collapses to its first row for all sessions and stays s
   await bay.emulateMedia({ colorScheme: 'light' });
   await pane.screenshot({ path: test.info().outputPath('header-collapsed.png') });
 
-  // A second session shares the collapsed header.
+  // A second session in a second, focused field shares the collapsed header.
+  await bay.getByRole('button', { name: 'Feld hinzufügen' }).click();
   await bay.getByRole('button', { name: 'Neue Session in head' }).click();
-  await expect(bay.getByRole('button', { name: 'Kopfbereich ausklappen' })).toHaveCount(1);
-  await expect(bay.getByRole('button', { name: 'Job planen' })).toBeHidden();
+  await expect(bay.locator('.field[data-focused]').getByRole('region')).toBeVisible();
+  await expect(bay.getByRole('button', { name: 'Kopfbereich ausklappen' })).toHaveCount(2);
+  await expect(bay.getByRole('button', { name: 'Job planen' })).toHaveCount(0);
+  await expect(bay.getByRole('list', { name: 'Session-Daten' })).toHaveCount(0);
   await app.close();
 
   const second = await launch({ bayDirs: [repoBays], env, userData: first.userData });
   try {
     await second.shell.getByRole('button', { name: 'Agents' }).click();
     const restored = await bayPage(second.app, 'agents/dist/ui');
-    const unfoldAgain = restored.getByRole('button', { name: 'Kopfbereich ausklappen' });
+    const focused = restored.locator('.field[data-focused]');
+    const unfoldAgain = focused.getByRole('button', { name: 'Kopfbereich ausklappen' });
     await expect(unfoldAgain).toBeVisible();
-    await expect(restored.getByRole('button', { name: 'Job planen' })).toBeHidden();
-    const collapsedRows = await rows(restored);
+    await expect(restored.getByRole('button', { name: 'Kopfbereich ausklappen' })).toHaveCount(2);
+    await expect(restored.getByRole('button', { name: 'Job planen' })).toHaveCount(0);
+    const collapsedRows = await rows(restored, focused);
     await unfoldAgain.focus();
     await restored.keyboard.press('Space');
-    await expect(restored.getByRole('button', { name: 'Kopfbereich einklappen' })).toBeFocused();
-    await expect(restored.getByRole('button', { name: 'Job planen' })).toBeVisible();
-    await expect.poll(() => rows(restored)).toBeLessThan(collapsedRows);
+    await expect(focused.getByRole('button', { name: 'Kopfbereich einklappen' })).toBeFocused();
+    await expect(restored.getByRole('button', { name: 'Job planen' })).toHaveCount(2);
+    await expect.poll(() => rows(restored, focused)).toBeLessThan(collapsedRows);
   } finally {
     await second.app.close();
   }
