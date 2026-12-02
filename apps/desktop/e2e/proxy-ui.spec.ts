@@ -39,7 +39,7 @@ function fakeEngine(dir: string) {
 }
 
 const b64 = (s: string) => Buffer.from(s).toString('base64');
-let clock = Date.now() / 1000;
+let clock = 0;
 /** A finished request: request, response and done. */
 function done(
   id: string,
@@ -47,7 +47,8 @@ function done(
   url: string,
   more: { status?: number; body?: string } = {},
 ) {
-  clock += 0.01;
+  // Close to now, so durations stay positive; strictly increasing for the order.
+  clock = Math.max(clock + 0.0001, Date.now() / 1000 - 0.5);
   return [
     {
       type: 'flow.request',
@@ -77,7 +78,14 @@ function done(
   ];
 }
 
-async function watchedSession(agents: Page, app: ElectronApplication, name: string, count: number) {
+/** A project with `count` watched sessions; each binds one port of the fake engine. */
+async function watchedSessions(
+  agents: Page,
+  app: ElectronApplication,
+  engine: ReturnType<typeof fakeEngine>,
+  name: string,
+  count: number,
+) {
   await mockFolderPicker(app, createRepo(name));
   await agents.getByRole('button', { name: 'Projekt hinzufügen' }).click();
   await agents.getByRole('button', { name: new RegExp(`^${name} `) }).click();
@@ -85,10 +93,12 @@ async function watchedSession(agents: Page, app: ElectronApplication, name: stri
   // Checked once the agent bay stored it.
   await watch.click();
   await expect(watch).toBeChecked();
-  return async () => {
-    for (let i = 0; i < count; i++)
-      await agents.getByRole('button', { name: `Neue Session in ${name}` }).click();
-  };
+  for (let i = 0; i < count; i++) {
+    const before = engine.listens().length;
+    // One by one: two quick clicks count as a double click (ADR 0028).
+    await agents.getByRole('button', { name: `Neue Session in ${name}` }).click();
+    await expect.poll(() => engine.listens().length, { timeout: 30_000 }).toBe(before + 1);
+  }
 }
 
 test('the proxy bay UI: filters, keyboard, detail tabs, live rows, pause, clear, 5 000 rows (ADR 0049, step 5)', async () => {
@@ -112,12 +122,8 @@ test('the proxy bay UI: filters, keyboard, detail tabs, live rows, pause, clear,
     );
     const agents = await bayPage(app, 'agents/dist/ui');
     // Two sessions in shop, one in blog, one after the other: the ports bind in that order.
-    const shop = await watchedSession(agents, app, 'shop', 2);
-    await shop();
-    await expect.poll(() => engine.listens().length, { timeout: 30_000 }).toBe(2);
-    const blog = await watchedSession(agents, app, 'blog', 1);
-    await blog();
-    await expect.poll(() => engine.listens().length, { timeout: 30_000 }).toBe(3);
+    await watchedSessions(agents, app, engine, 'shop', 2);
+    await watchedSessions(agents, app, engine, 'blog', 1);
     const [s1, s2, s3] = engine.listens().map(Number) as [number, number, number];
 
     await shell.getByRole('button', { name: 'Proxy' }).click();
@@ -230,7 +236,7 @@ test('the proxy bay UI: filters, keyboard, detail tabs, live rows, pause, clear,
         type: 'flow.request',
         id: 'live',
         port: s1,
-        time: (clock += 0.01),
+        time: (clock = Math.max(clock + 0.0001, Date.now() / 1000 - 0.5)),
         method: 'POST',
         url: 'https://api.anthropic.com/v1/messages',
         headers: [],
@@ -323,7 +329,21 @@ test('the proxy bay UI: filters, keyboard, detail tabs, live rows, pause, clear,
     await expect(table).toHaveAttribute('aria-rowcount', '5001', { timeout: 30_000 });
     await expect(table.getByText('registry.npmjs.org/p4999')).toBeInViewport();
     expect(await table.locator('tbody tr').count()).toBeLessThan(200);
+    // The virtual list counts on 28 px rows (ROW in App.tsx); CI once drew 29 px.
+    expect(
+      await rows.first().evaluate((el) => el.closest('tr')!.getBoundingClientRect().height),
+    ).toBe(28);
     await page.getByRole('button', { name: 'Folgen' }).click();
+    // Idle frames first: the runner's own frame time, for comparison.
+    const idle = await page.evaluate(async () => {
+      const frame = () => new Promise<number>((r) => requestAnimationFrame(r));
+      const times: number[] = [];
+      for (let last = await frame(), start = last, now = last; now - start < 1000; last = now) {
+        now = await frame();
+        times.push(now - last);
+      }
+      return times;
+    });
     const frames = await page.evaluate(async () => {
       const el = document.querySelector('.table-wrap')!;
       el.scrollTop = 0;
@@ -338,17 +358,20 @@ test('the proxy bay UI: filters, keyboard, detail tabs, live rows, pause, clear,
         now = await frame();
         times.push(now - last);
       }
-      el.scrollTop = max;
+      el.scrollTop = el.scrollHeight;
       return times;
     });
     await expect(table.getByText('registry.npmjs.org/p4999')).toBeInViewport();
-    const sorted = frames.toSorted((a, b) => a - b);
-    const p95 = sorted[Math.floor(sorted.length * 0.95)]!;
+    const p95Of = (times: number[]) =>
+      times.toSorted((a, b) => a - b)[Math.floor(times.length * 0.95)]!;
+    const p95 = p95Of(frames);
     await testInfo.attach('frame-times.json', {
-      body: JSON.stringify({ p95, frames }),
+      body: JSON.stringify({ p95, frames, idleP95: p95Of(idle), idle }),
       contentType: 'application/json',
     });
-    console.log(`proxy table scroll: ${frames.length} frames, p95 ${p95.toFixed(1)} ms`);
+    console.log(
+      `proxy table scroll: ${frames.length} frames, p95 ${p95.toFixed(1)} ms; idle ${idle.length} frames, p95 ${p95Of(idle).toFixed(1)} ms`,
+    );
     expect(frames.length).toBeGreaterThan(30);
     expect(p95, 'p95 frame time while scrolling 5 000 rows').toBeLessThan(25);
 

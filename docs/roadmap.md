@@ -1033,8 +1033,10 @@ and not with another session's.
 - The summary line of the mockup (sent, received, hosts) is left out; the counters are
   in the left column and in the chips.
 - "Follow" keeps the newest (last) row in view when rows arrive; it is a toggle only.
-- Frame times of the scroll test locally (Apple silicon, 120 Hz): p95 9.1 ms over 240
-  frames, 13.9 ms over 220 in a full E2E run; CI macOS: see the PR. The default limit stays 5 000.
+- Rows have a fixed height in CSS (28 px, `ROW` in `App.tsx`); the CI runner drew 29 px
+  until the cells got a fixed height.
+- Frame times of the scroll test locally (Apple silicon, 120 Hz): p95 9.1–18.9 ms (184–240
+  frames; idle p95 about 17 ms); CI macOS: see the PR. The default limit stays 5 000.
 
 As in the mockup ([mockups/proxy-bay.html](mockups/proxy-bay.html)):
 

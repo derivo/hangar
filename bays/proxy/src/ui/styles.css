@@ -137,6 +137,8 @@ h1 {
 }
 
 .layout {
+  /* The last row of .bay, also without the settings notice. */
+  grid-row: 3;
   display: grid;
   grid-template-columns: 230px minmax(0, 1fr);
   min-height: 0;
@@ -330,6 +332,7 @@ td > .cell,
 td > .row-open {
   display: block;
   padding: 0 8px;
+  height: 27px;
   line-height: 27px;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -340,6 +343,7 @@ td > .row-open {
   all: unset;
   display: block;
   padding: 0 8px;
+  height: 27px;
   line-height: 27px;
   overflow: hidden;
   text-overflow: ellipsis;

@@ -499,10 +499,14 @@ function FlowTable({
     ? selected
     : shown.find((r) => !isMarker(r))?.id;
 
-  const select = (id: string) => {
-    focusNext.current = id;
-    onSelect(id);
-  };
+  // Stable, so rows that stay rendered are not rendered again while scrolling.
+  const select = useCallback(
+    (id: string) => {
+      focusNext.current = id;
+      onSelect(id);
+    },
+    [onSelect],
+  );
   const keyDown = (e: KeyboardEvent) => {
     // The focused row: after scrolling it can be another than the selected one.
     const current = (e.target as HTMLElement).dataset.id ?? selected;

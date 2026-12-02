@@ -534,7 +534,7 @@ after a cold start`: a stored watched session restores with proxy variables
   walked (one stop for the rows, one for the tabs), axe-core light and dark 0
   findings, 200 % zoom (one column, no horizontal scroll, controls reachable, axe
   0 findings); 5 000 rows virtual (under 200 rows in the DOM), scrolled top to
-  bottom in 2 s with `requestAnimationFrame`: p95 9.1–13.9 ms locally, frame times
+  bottom in 2 s with `requestAnimationFrame`: p95 9.1–18.9 ms locally, frame times
   attached to the test. Unit: `App.test.tsx` (filters, collapse, keyboard, tabs,
   untrusted content as text, curl, live rows, pause, clear, empty states),
   `format.test.ts`, `index.test.ts` (`state.missing`, `maxFlows`). Not checked:
