@@ -839,6 +839,18 @@ describe('sessions', () => {
       expect(deps.spawn.all[0]!.written).toEqual(['new\r']);
     });
 
+    it('drops the keys on shutdown and takes no more (Codex review)', async () => {
+      const { manager, session, answers } = await waiting();
+      manager.input(session.id, 'secret');
+      manager.shutdown();
+      manager.input(session.id, 'more');
+      const live = (manager as unknown as { live: Map<string, { pending?: string }> }).live;
+      expect(live.get(session.id)!.pending).toBeUndefined();
+      answers[0]!(answer);
+      await new Promise((r) => setTimeout(r, 10));
+      expect(deps.spawn.all).toHaveLength(0);
+    });
+
     it(`keeps at most ${PENDING_INPUT_LIMIT} characters; input beyond is dropped`, async () => {
       const { manager, session, answers } = await waiting();
       manager.input(session.id, 'a'.repeat(PENDING_INPUT_LIMIT - 1));

@@ -605,6 +605,7 @@ export class SessionManager {
     this.flushScrollback();
     for (const [id, live] of this.live) {
       this.stopShell(id);
+      live.pending = undefined; // no shell starts any more
       for (const job of live.jobs ?? []) job.kill();
     }
   }
