@@ -662,7 +662,18 @@ body {
   box-shadow: var(--hangar-glow);
 }
 
-.field[data-focused] .pane[data-color] .pane-header {
+.field[data-focused] /* Rows 2 and 3 of the header; collapsed for all panes at once (`headerCollapsed`). */
+.pane-details {
+  min-width: 0;
+  display: grid;
+  gap: 10px;
+}
+
+.pane-details[hidden] {
+  display: none;
+}
+
+.pane[data-color] .pane-header {
   box-shadow:
     inset 5px 0 0 var(--tab-color),
     var(--hangar-glow);

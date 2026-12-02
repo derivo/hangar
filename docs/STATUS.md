@@ -748,6 +748,15 @@ after a cold start`: a stored watched session restores with proxy variables
   left mouse button: `terminals.test.ts`, E2E
   `terminal-copy.spec.ts` (double click, `clipboard.readText()`). Review:
   `docs/reviews/2026-10-30-tab-colors.md`.
+- **Collapsible session header** (2026-12-02): "▴"/"▾" in the window controls
+  hides rows 2 and 3 of every session header at once; kept in the bay's
+  `localStorage` (`headerCollapsed`). Backed by `SessionPane.test.tsx`
+  "collapsible header" (two panes, `aria-expanded`/`aria-controls`, restored
+  after remount, `storage` event of another window, open job form stays). E2E
+  `header-collapse.spec.ts`: keyboard toggle, `stty size` rows grow when
+  collapsed and shrink when expanded, second session collapsed, back after
+  restart, axe light and dark 0 findings both states; `a11y.spec.ts` 200 % zoom
+  keeps the collapsed first row in the viewport.
 - **Fixed tree header and counts** (2026-11-07): "Add project" stays at the
   top and the session counts at the bottom while the projects scroll; Tab and
   Shift+Tab scroll the focus clear of both (`scroll-padding-block`, WCAG
