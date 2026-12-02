@@ -502,7 +502,10 @@ after a cold start`: a stored watched session restores with proxy variables
   origin keys, callers, `proxy.status` as `{ engine, version?, reason? }`), `sessions.test.ts`; agent bay
   `sessions.test.ts` ("watching traffic": override of inherited `https_proxy` and
   `no_proxy=*`, no call when unwatched, failure blocks the start, last answer
-  counts, `GIT_CONFIG_*` appended also on a restart, switched off it starts),
+  counts, `GIT_CONFIG_*` appended also on a restart, switched off it starts;
+  "input while the shell starts": keys typed during `proxy.env` or
+  `secret.resolve` arrive in order, dropped on a failed or superseded start,
+  at most `PENDING_INPUT_LIMIT` characters),
   `functions.test.ts` (`session.info` fields), UI tests of `ProjectPane`,
   `ProjectTree`, `App`. Flows under project and session and `flow.list`: see
   step 4 below. Not checked: Windows and Linux locally (CI), both agents
