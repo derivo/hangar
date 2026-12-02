@@ -534,12 +534,12 @@ after a cold start`: a stored watched session restores with proxy variables
   walked (one stop for the rows, one for the tabs), axe-core light and dark 0
   findings, 200 % zoom (one column, no horizontal scroll, controls reachable, axe
   0 findings); 5 000 rows virtual (under 200 rows in the DOM), scrolled top to
-  bottom in 2 s with `requestAnimationFrame`: p95 9.1 ms locally, frame times
+  bottom in 2 s with `requestAnimationFrame`: p95 9.1–13.9 ms locally, frame times
   attached to the test. Unit: `App.test.tsx` (filters, collapse, keyboard, tabs,
   untrusted content as text, curl, live rows, pause, clear, empty states),
   `format.test.ts`, `index.test.ts` (`state.missing`, `maxFlows`). Not checked:
   a screen reader by hand, real agent traffic in the view, Windows and Linux (E2E
-  runs on macOS only).
+  runs on macOS only). Review: `docs/reviews/2026-12-02-proxy-ui.md`.
 - **Server in operation, phase 12** (ADR 0029): `pnpm test:container` builds the
   production image and checks with Docker Desktop (Linux arm64): runs as uid
   1000, `/data` with mode 700, health check `healthy`, agent bay loaded, no

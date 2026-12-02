@@ -60,6 +60,8 @@ function merge(prev: Row[], batch: FlowRow[], max: number): Row[] {
   for (const r of batch) {
     const i = index.get(r.id);
     if (i === undefined) {
+      // A later change of the same flow in this batch replaces it.
+      index.set(r.id, next.length);
       next.push(r);
       added = true;
     } else next[i] = r;
@@ -79,6 +81,8 @@ export function App({ api }: { api: ProxyApi }) {
   const [follow, setFollow] = useState(true);
   const [selected, setSelected] = useState<string>();
   const [refresh, setRefresh] = useState(0);
+  /** Enter on a row: the detail panel takes the focus once that flow is shown. */
+  const [opened, setOpened] = useState<{ id: string }>();
   const selectedRef = useRef(selected);
   const maxRef = useRef(5000);
   useEffect(() => {
@@ -86,31 +90,48 @@ export function App({ api }: { api: ProxyApi }) {
     if (state) maxRef.current = state.maxFlows;
   }, [selected, state]);
 
-  const reload = useCallback(() => api.flows(maxRef.current).then(setRows), [api]);
+  /** Live rows that arrive while a snapshot is on its way: merged over it. */
+  const pending = useRef<FlowRow[] | null>(null);
+  /** Only the newest snapshot counts. */
+  const loads = useRef(0);
+  const reload = useCallback(() => {
+    const load = ++loads.current;
+    pending.current = [];
+    return api.flows(maxRef.current).then((snapshot) => {
+      if (load !== loads.current) return;
+      const live = pending.current ?? [];
+      pending.current = null;
+      const next = merge(snapshot, live, maxRef.current);
+      setRows(next);
+      // A selected flow that is gone (cleared, evicted) leaves the detail.
+      setSelected((id) => (id && next.some((r) => r.id === id) ? id : undefined));
+    });
+  }, [api]);
   useEffect(() => {
     let timer: ReturnType<typeof setTimeout> | undefined;
     let stopped = false;
-    // With a local server the bay may not be connected yet: ask again until it answers. Session
-    // status comes with `state` (asked at most every 5 s per session in the main part).
+    let loaded = false;
+    // With a local server the bay may not be connected yet: ask again until it answers, then
+    // load the rows once. Session status comes with `state` (asked at most every 5 s per
+    // session in the main part).
     const ask = () =>
       api
         .state()
-        .then(setState)
+        .then((s) => {
+          setState(s);
+          maxRef.current = s.maxFlows;
+          if (loaded) return;
+          loaded = true;
+          return reload();
+        })
         .catch(() => {})
         .finally(() => stopped || (timer = setTimeout(ask, 5000)));
-    void api.state().then(
-      (s) => {
-        setState(s);
-        maxRef.current = s.maxFlows;
-        return reload();
-      },
-      () => {},
-    );
-    timer = setTimeout(ask, 5000);
+    void ask();
     const offs = [
       api.onState(setState),
       api.onStatus((engine) => setState((s) => s && { ...s, engine })),
       api.onFlows((batch) => {
+        pending.current?.push(...batch);
         setRows((prev) => merge(prev, batch, maxRef.current));
         if (batch.some((r) => r.id === selectedRef.current)) setRefresh((n) => n + 1);
       }),
@@ -330,13 +351,14 @@ export function App({ api }: { api: ProxyApi }) {
               selected={selected}
               follow={follow}
               onSelect={setSelected}
-              onOpen={() => document.getElementById('flow-panel')?.focus()}
+              onOpen={(id) => setOpened({ id })}
             />
           )}
           <Detail
             api={api}
             id={selected}
             refresh={refresh}
+            opened={opened}
             session={(() => {
               const row = rows.find((r) => r.id === selected);
               return row && !isMarker(row)
@@ -436,7 +458,7 @@ function FlowTable({
   selected: string | undefined;
   follow: boolean;
   onSelect: (id: string) => void;
-  onOpen: () => void;
+  onOpen: (id: string) => void;
 }) {
   const wrap = useRef<HTMLDivElement>(null);
   const body = useRef<HTMLTableSectionElement>(null);
@@ -453,6 +475,7 @@ function FlowTable({
     observer.observe(el);
     return () => observer.disconnect();
   }, []);
+  const newest = rows[rows.length - 1]?.id;
   // Follow: the newest row (last) stays in view when rows arrive.
   useLayoutEffect(() => {
     const el = wrap.current;
@@ -460,7 +483,7 @@ function FlowTable({
       el.scrollTop = el.scrollHeight;
       setView({ top: el.scrollTop, height: el.clientHeight });
     }
-  }, [follow, rows.length]);
+  }, [follow, newest]);
   useLayoutEffect(() => {
     const id = focusNext.current;
     if (id === undefined) return;
@@ -481,10 +504,14 @@ function FlowTable({
     onSelect(id);
   };
   const keyDown = (e: KeyboardEvent) => {
-    const index = rows.findIndex((r) => r.id === selected);
+    // The focused row: after scrolling it can be another than the selected one.
+    const current = (e.target as HTMLElement).dataset.id ?? selected;
+    const index = rows.findIndex((r) => r.id === current);
     if (e.key === 'Enter') {
       e.preventDefault();
-      if (selected) onOpen();
+      if (!current) return;
+      onSelect(current);
+      onOpen(current);
       return;
     }
     if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return;

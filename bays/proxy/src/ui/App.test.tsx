@@ -1,4 +1,4 @@
-import { act, render, screen, within } from '@testing-library/react';
+import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { App } from './App';
@@ -343,5 +343,117 @@ describe('proxy bay UI (roadmap step 5)', () => {
   it('names invalid settings', async () => {
     setup({ ...STATE, settingErrors: ['rules: bad rule'] });
     expect(await screen.findByText('rules: bad rule')).toBeTruthy();
+  });
+
+  describe('after the review', () => {
+    it('2: clearing drops the selection and the detail of a cleared flow', async () => {
+      const user = userEvent.setup();
+      const { api } = setup();
+      await user.click(await screen.findByText('api.example.com/f1'));
+      await screen.findByRole('tabpanel');
+      api.flows.mockResolvedValueOnce([]);
+      await user.click(screen.getByRole('button', { name: 'Leeren' }));
+      expect(
+        await screen.findByText('Eine Anfrage auswählen, um ihre Details zu sehen.'),
+      ).toBeTruthy();
+      expect(screen.queryByRole('button', { name: /Als curl kopieren/ })).toBeNull();
+    });
+
+    it('3: arrows and Enter start from the focused row, also without a selection', async () => {
+      const user = userEvent.setup();
+      const { api } = setup();
+      await screen.findByText('api.example.com/f1');
+      const [first, second] = rowButtons();
+      first!.focus();
+      await user.keyboard('{ArrowDown}');
+      expect(document.activeElement).toBe(second);
+      expect(api.get).toHaveBeenLastCalledWith('f2');
+      first!.focus();
+      await user.keyboard('{Enter}');
+      expect(api.get).toHaveBeenLastCalledWith('f1');
+      await waitFor(() => expect(document.activeElement).toBe(screen.getByRole('tabpanel')));
+    });
+
+    it('5: loads the rows once the bay answers after a failed first try', async () => {
+      vi.useFakeTimers({ shouldAdvanceTime: true });
+      try {
+        const api = {
+          state: vi.fn().mockRejectedValueOnce(new Error('not connected')).mockResolvedValue(STATE),
+          flows: vi.fn(async () => ROWS.slice()),
+          get: vi.fn(),
+          clear: vi.fn(),
+          pause: vi.fn(),
+          onState: () => () => {},
+          onStatus: () => () => {},
+          onFlows: () => () => {},
+        } as unknown as ProxyApi;
+        render(<App api={api} />);
+        await act(() => vi.advanceTimersByTimeAsync(6000));
+        expect(await screen.findByText('api.example.com/f1')).toBeTruthy();
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it('6: a snapshot that arrives late keeps the live rows that came meanwhile', async () => {
+      let resolve!: (rows: Row[]) => void;
+      const { api, pushFlows } = setup(STATE, []);
+      // The first load (empty) is done; the second one (after Clear) is late.
+      await screen.findByText(/Noch keine Anfragen/);
+      api.flows.mockImplementationOnce(() => new Promise<Row[]>((r) => (resolve = r)));
+      const user = userEvent.setup();
+      await user.click(screen.getByRole('button', { name: 'Leeren' }));
+      pushFlows([flow('f9', 'dev.hangar.agents/s1')]);
+      await act(async () => resolve([]));
+      expect(screen.getByText('api.example.com/f9')).toBeTruthy();
+    });
+
+    it('6: an older snapshot that arrives after a newer one is dropped', async () => {
+      const late: ((rows: Row[]) => void)[] = [];
+      const { api, pushFlows } = setup(STATE, []);
+      await screen.findByText(/Noch keine Anfragen/);
+      api.flows.mockImplementation(() => new Promise<Row[]>((r) => late.push(r)));
+      const user = userEvent.setup();
+      await user.click(screen.getByRole('button', { name: 'Leeren' }));
+      await user.click(screen.getByRole('button', { name: 'Leeren' }));
+      pushFlows([flow('f9', 'dev.hangar.agents/s1')]);
+      await act(async () => late[1]!([]));
+      await act(async () => late[0]!([]));
+      expect(screen.getByText('api.example.com/f9')).toBeTruthy();
+    });
+
+    it('7: a flow that changes twice during a load stays one row', async () => {
+      let resolve!: (rows: Row[]) => void;
+      const { api, pushFlows } = setup(STATE, []);
+      await screen.findByText(/Noch keine Anfragen/);
+      api.flows.mockImplementationOnce(() => new Promise<Row[]>((r) => (resolve = r)));
+      await userEvent.setup().click(screen.getByRole('button', { name: 'Leeren' }));
+      pushFlows([flow('f9', 'dev.hangar.agents/s1', { state: 'open', status: null })]);
+      pushFlows([flow('f9', 'dev.hangar.agents/s1')]);
+      await act(async () => resolve([]));
+      expect(screen.getAllByText('api.example.com/f9')).toHaveLength(1);
+      expect(screen.getByText('api.example.com/f9').closest('tr')!.textContent).not.toContain(
+        'läuft',
+      );
+    });
+
+    it('8: Enter on a row whose detail is slow does not pull the focus after the arrows moved on', async () => {
+      const user = userEvent.setup();
+      const { api } = setup();
+      await screen.findByText('api.example.com/f1');
+      let slow!: (d: FlowDetail) => void;
+      api.get.mockImplementationOnce(() => new Promise<FlowDetail>((r) => (slow = r)));
+      const [first, second] = rowButtons();
+      first!.focus();
+      await user.keyboard('{Enter}');
+      await user.keyboard('{ArrowDown}');
+      await screen.findByRole('tabpanel');
+      await act(async () => slow(detail('f1')));
+      expect(document.activeElement).toBe(second);
+      // Back on the first row: the old Enter does not count any more.
+      await user.keyboard('{ArrowUp}');
+      await screen.findByRole('tabpanel');
+      expect(document.activeElement).toBe(first);
+    });
   });
 });

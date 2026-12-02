@@ -47,7 +47,7 @@ describe('proxy UI formats', () => {
       requestBody: { encoding: 'utf8', data: '{"q":"a\'b"}' },
     } as unknown as FlowDetail;
     expect(curl(flow)).toBe(
-      "curl -X POST 'https://h/it'\\''s' -H 'authorization: •••• (20 chars)' " +
+      "curl -X 'POST' 'https://h/it'\\''s' -H 'authorization: •••• (20 chars)' " +
         "-H 'content-type: application/json' --data-raw '{\"q\":\"a'\\''b\"}'",
     );
     expect(
@@ -57,6 +57,15 @@ describe('proxy UI formats', () => {
         requestHeaders: [],
         requestBody: { encoding: 'base64', data: 'AAE=' },
       } as unknown as FlowDetail),
-    ).toBe("curl -X GET 'https://h/'");
+    ).toBe("curl -X 'GET' 'https://h/'");
+    // Review finding 1: the method is a token from the traffic; `$` and backticks are allowed.
+    expect(
+      curl({
+        method: '`$SHELL`',
+        url: 'https://h/',
+        requestHeaders: [],
+        requestBody: null,
+      } as never),
+    ).toBe("curl -X '`$SHELL`' 'https://h/'");
   });
 });

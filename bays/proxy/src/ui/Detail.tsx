@@ -59,11 +59,14 @@ export function Detail({
   api,
   id,
   refresh,
+  opened,
   session,
 }: {
   api: ProxyApi;
   id: string | undefined;
   refresh: number;
+  /** Enter in the table: the panel takes the focus once that flow is shown. */
+  opened: { id: string } | undefined;
   /** Name of the selected flow's session. */
   session: string | undefined;
 }) {
@@ -72,6 +75,7 @@ export function Detail({
   const [tab, setTab] = useState<Tab>('overview');
   const [copied, setCopied] = useState<string>();
   const tabs = useRef<(HTMLButtonElement | null)[]>([]);
+  const handled = useRef(opened);
 
   useEffect(() => {
     if (!id) return;
@@ -113,6 +117,14 @@ export function Detail({
   };
 
   const shown = id && flow?.id === id ? flow : undefined;
+  useEffect(() => {
+    if (!opened || handled.current === opened) return;
+    // The selection moved on before the detail came: the request is dropped.
+    if (id !== opened.id) handled.current = opened;
+    if (!shown || handled.current === opened) return;
+    handled.current = opened;
+    document.getElementById('flow-panel')?.focus();
+  });
   return (
     <section className="detail" aria-label={t.detail}>
       {!id || (!shown && !missing) ? (

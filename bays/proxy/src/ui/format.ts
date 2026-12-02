@@ -52,7 +52,8 @@ const quote = (s: string) => `'${s.replaceAll("'", "'\\''")}'`;
 
 /** The request as curl, with the headers as stored (redacted); a binary body is left out. */
 export function curl(flow: FlowDetail): string {
-  const parts = ['curl', '-X', flow.method, quote(flow.url)];
+  // The method is a token from the traffic too: `$` and backticks are allowed in it.
+  const parts = ['curl', '-X', quote(flow.method), quote(flow.url)];
   for (const [k, v] of flow.requestHeaders) parts.push('-H', quote(`${k}: ${v}`));
   if (flow.requestBody?.encoding === 'utf8') parts.push('--data-raw', quote(flow.requestBody.data));
   return parts.join(' ');

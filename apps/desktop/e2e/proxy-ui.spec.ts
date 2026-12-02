@@ -351,6 +351,12 @@ test('the proxy bay UI: filters, keyboard, detail tabs, live rows, pause, clear,
     console.log(`proxy table scroll: ${frames.length} frames, p95 ${p95.toFixed(1)} ms`);
     expect(frames.length).toBeGreaterThan(30);
     expect(p95, 'p95 frame time while scrolling 5 000 rows').toBeLessThan(25);
+
+    // Review finding 4: at the row limit a new flow replaces the oldest; Follow still shows it.
+    await page.getByRole('button', { name: 'Folgen' }).click();
+    await page.evaluate(() => (document.querySelector('.table-wrap')!.scrollTop = 0));
+    await engine.emit(done('newest', s2, 'https://registry.npmjs.org/newest'));
+    await expect(table.getByText('registry.npmjs.org/newest')).toBeInViewport();
   } finally {
     await app.close();
     rmSync(tmp, { recursive: true, force: true });
