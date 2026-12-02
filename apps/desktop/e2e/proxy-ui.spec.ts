@@ -365,15 +365,18 @@ test('the proxy bay UI: filters, keyboard, detail tabs, live rows, pause, clear,
     const p95Of = (times: number[]) =>
       times.toSorted((a, b) => a - b)[Math.floor(times.length * 0.95)]!;
     const p95 = p95Of(frames);
+    const idleP95 = p95Of(idle);
+    // Relative to the runner's own refresh rate: 25 ms at 60 Hz, 1.5 frames on slower displays.
+    const budget = Math.max(25, 1.5 * idleP95);
     await testInfo.attach('frame-times.json', {
-      body: JSON.stringify({ p95, frames, idleP95: p95Of(idle), idle }),
+      body: JSON.stringify({ p95, budget, frames, idleP95, idle }),
       contentType: 'application/json',
     });
     console.log(
-      `proxy table scroll: ${frames.length} frames, p95 ${p95.toFixed(1)} ms; idle ${idle.length} frames, p95 ${p95Of(idle).toFixed(1)} ms`,
+      `proxy table scroll: ${frames.length} frames, p95 ${p95.toFixed(1)} ms; idle ${idle.length} frames, p95 ${idleP95.toFixed(1)} ms; budget ${budget.toFixed(1)} ms`,
     );
     expect(frames.length).toBeGreaterThan(30);
-    expect(p95, 'p95 frame time while scrolling 5 000 rows').toBeLessThan(25);
+    expect(p95, 'p95 frame time while scrolling 5 000 rows').toBeLessThan(budget);
 
     // Review finding 4: at the row limit a new flow replaces the oldest; Follow still shows it.
     await page.getByRole('button', { name: 'Folgen' }).click();

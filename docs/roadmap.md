@@ -1037,6 +1037,13 @@ and not with another session's.
   until the cells got a fixed height.
 - Frame times of the scroll test locally (Apple silicon, 120 Hz): p95 9.1–18.9 ms (184–240
   frames; idle p95 about 17 ms); CI macOS: see the PR. The default limit stays 5 000.
+- The scroll budget is relative to the idle baseline the test measures first: p95 below
+  max(25 ms, 1.5 × idle p95). A fixed 25 ms measured the runner's frame cadence, not the
+  list: on #63 the CI macOS runner drew at 60 Hz (scroll p95 18.6/18.8 ms), afterwards at
+  about 30 Hz even with nothing to do (why is unknown: display refresh or throttling; idle
+  p95 32.7–33.8 ms, scroll p95 33.3–38.0 ms, once 66.3 ms; runs
+  46949787268, 46952791701), and `main` failed. At 60 Hz the budget stays 25 ms, at 30 Hz
+  it is about 50 ms; the log line and the attachment `frame-times.json` carry it.
 
 As in the mockup ([mockups/proxy-bay.html](mockups/proxy-bay.html)):
 
@@ -1070,7 +1077,8 @@ As in the mockup ([mockups/proxy-bay.html](mockups/proxy-bay.html)):
 3. 5 000 rows stay usable: virtualized rows; an E2E test scrolls the table
    from top to bottom in 2 s with `requestAnimationFrame` timing in the page
    and attaches the frame times; budget: 95th percentile below 25 ms on the
-   CI macOS runner. If it fails, the default limit is lowered.
+   CI macOS runner (below 1.5 × the idle p95 when the runner draws slower than
+   60 Hz, see the notes above). If it fails, the default limit is lowered.
 
 ### Step 6 – Export, pass-through, CA renewal
 
