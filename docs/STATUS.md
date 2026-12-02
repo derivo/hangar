@@ -522,8 +522,24 @@ after a cold start`: a stored watched session restores with proxy variables
   detail as the UI, `state` in `project.list` order, UI filters, clear, pause,
   settings) and a bus test that "For this session" does not reach a second
   session. Not checked: Windows and Linux locally (CI), both agents through the
-  proxy, memory use with 5 000 real flows, the flow view (step 5). Review:
+  proxy, memory use with 5 000 real flows. Review:
   `docs/reviews/2026-12-01-proxy-flow-store.md`.
+- **Proxy bay, UI** (ADR 0049, step 5, 2026-12-02): `e2e/proxy-ui.spec.ts` with a
+  fake `mitmdump` and the real agent bay (two watched sessions in "shop", one in
+  "blog"): project and session filter, class chip and text filter, collapse kept
+  across a reload, ↑/↓ keep focus on the same row elements and Enter focuses the
+  detail, WAI-ARIA tabs (arrows, Home/End, panel labelled by the tab), JSON
+  pretty-printed, redacted header marked, a live SSE row updating until done, pause
+  with nothing stored and the pause row on resume, clear of one session; Tab order
+  walked (one stop for the rows, one for the tabs), axe-core light and dark 0
+  findings, 200 % zoom (one column, no horizontal scroll, controls reachable, axe
+  0 findings); 5 000 rows virtual (under 200 rows in the DOM), scrolled top to
+  bottom in 2 s with `requestAnimationFrame`: p95 9.1–18.9 ms locally, frame times
+  attached to the test. Unit: `App.test.tsx` (filters, collapse, keyboard, tabs,
+  untrusted content as text, curl, live rows, pause, clear, empty states),
+  `format.test.ts`, `index.test.ts` (`state.missing`, `maxFlows`). Not checked:
+  a screen reader by hand, real agent traffic in the view, Windows and Linux (E2E
+  runs on macOS only). Review: `docs/reviews/2026-12-02-proxy-ui.md`.
 - **Server in operation, phase 12** (ADR 0029): `pnpm test:container` builds the
   production image and checks with Docker Desktop (Linux arm64): runs as uid
   1000, `/data` with mode 700, health check `healthy`, agent bay loaded, no

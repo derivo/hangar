@@ -9,6 +9,7 @@
   "devDependencies": {
     "@hangar/bus": "workspace:*",
     "@hangar/sdk": "workspace:*",
+    "@hangar/theme": "workspace:*",
     "@vitejs/plugin-react": "^6.1.2",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",

@@ -1013,6 +1013,31 @@ and not with another session's.
 
 ### Step 5 – UI
 
+**Done 2026-12-02** (`apps/desktop/e2e/proxy-ui.spec.ts` with a fake `mitmdump`
+(`e2e/fixtures/fake-mitmdump.mjs`) and the real agent bay; UI tests
+`bays/proxy/src/ui/App.test.tsx`, `format.test.ts`). Differences from the plan below:
+
+- "Export HAR" and "Pass through this host" are left out of the UI: their logic is
+  step 6, so the buttons come with it. The export dialog's notice comes with the export.
+- The fake engine is a stand-in `mitmdump` set through the setting `mitmdumpPath`: it
+  answers the bay's commands and passes the test's lines on as addon events, so the
+  sessions, ports and store are the real ones.
+- `state` additionally carries `missing` (why `mitmdump` cannot be found, for the
+  install hint) and `maxFlows` (the UI keeps no more rows); the port count in the header
+  is the engine's `listeners`.
+- The UI loads all stored rows once and filters them itself (project, session, class,
+  text, errors); `flow` events are merged by id. It reloads after "Clear" and after
+  "Resume" (the pause row is not an event). Rows evicted by bytes stay in the UI until
+  the next reload; their detail says "no longer stored".
+- "Clear" clears the selected scope (all, a project or a session).
+- The summary line of the mockup (sent, received, hosts) is left out; the counters are
+  in the left column and in the chips.
+- "Follow" keeps the newest (last) row in view when rows arrive; it is a toggle only.
+- Rows have a fixed height in CSS (28 px, `ROW` in `App.tsx`); the CI runner drew 29 px
+  until the cells got a fixed height.
+- Frame times of the scroll test locally (Apple silicon, 120 Hz): p95 9.1–18.9 ms (184–240
+  frames; idle p95 about 17 ms); CI macOS: see the PR. The default limit stays 5 000.
+
 As in the mockup ([mockups/proxy-bay.html](mockups/proxy-bay.html)):
 
 - Header: engine state with version and port count, or the install hint
