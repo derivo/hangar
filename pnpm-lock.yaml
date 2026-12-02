@@ -312,6 +312,9 @@ importers:
 
   bays/proxy:
     devDependencies:
+      '@hangar/bus':
+        specifier: workspace:*
+        version: link:../../packages/bus
       '@hangar/sdk':
         specifier: workspace:*
         version: link:../../packages/sdk

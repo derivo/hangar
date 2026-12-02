@@ -333,6 +333,47 @@ instructions.
 | `feed.add`   | `url` (http or https; no `localhost`, `*.local`, loopback or private address)                                     | new feed; error `Feed already exists`                                                                     |
 | `feed.items` | `feedUrl?`, `since?` (ISO date-time with `Z` or offset, compared with `receivedAt`), `limit?` (1–500, default 50) | entries newest last: `id`, `title`, `link`, `summary`, `published?`, `feedUrl`, `feedTitle`, `receivedAt` |
 
+### Proxy bay (`dev.hangar.proxy/…`)
+
+The traffic of the caller's own agent session through Hangar's proxy (ADR 0049,
+`bays/proxy/manifest.json`); only watched sessions have flows. Both tools are
+**sensitive**: the first call asks, and "For this session" holds only for that
+session. Only agents of the agent bay are accepted, keyed by origin and session
+(an agent behind the local server has its own key); another session's flow is
+`Unknown flow`, a caller without a session gets `No session`. Not for other
+instances.
+
+| Tool        | Parameters                                                                                                                                | Response                                                                                                                                                                               |
+| ----------- | ----------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `flow.list` | `since?` (ISO 8601, only flows started after it), `classes?` (string list), `text?` (part of method or URL), `limit?` (1–200, default 50) | `{ flows, more }`, newest first; `more` is true when older flows match. Flow: `id`, `time`, `method`, `url`, `status`, `class`, `bytesUp`, `bytesDown`, `durationMs`, `state`, `error` |
+| `flow.get`  | `id`                                                                                                                                      | the flow plus `requestHeaders`, `responseHeaders`, `requestBody`, `responseBody`, `messages`, `truncated`                                                                              |
+
+- `status` is `null` while open or without a response, `durationMs` `null` while
+  open; `state` is `open`, `done` (any HTTP status), `failed` (connection or
+  TLS failed, or a WebSocket message above 16 MB; `error` says why) or `tunnel`
+  (a passed-through host:
+  `method` `CONNECT`, `url` `host:port`, bytes only); `class` comes from the
+  setting `rules` (`model-api`, `telemetry`, `mcp`, `packages`, `other` by
+  default).
+- Headers are `[name, value]` pairs in wire order, repeated names kept; values
+  of `Authorization`, `Cookie`, `Set-Cookie`, `x-api-key` and of names matching
+  `token|secret|key|auth`, query parameters of such names and user info in URLs
+  read `•••• (n chars)` – the same redaction as in the proxy bay's view.
+- Bodies are `{ encoding: 'utf8' | 'base64', data }` or `null` (none): `utf8`
+  when the bytes decode as UTF-8, else `base64`; compressed bodies stay
+  compressed. `messages`: `{ time, direction: 'up' | 'down', kind: 'sse' |
+'ws-text' | 'ws-binary', encoding, data }`, SSE events of `text/event-stream`
+  responses and WebSocket messages (`ws-binary` always `base64`). At most 100 000
+  characters of `data` per direction across body and messages; `truncated.up`
+  or `.down` says that something was cut (here, at the 1 MB the proxy keeps
+  per direction, or beyond 10 000 messages).
+- **Bodies are not redacted**: they hold whatever the session's shell sent,
+  including tokens of other programs started in it.
+
+```json
+{ "since": "2026-12-01T10:00:00Z", "classes": ["model-api"], "limit": 20 }
+```
+
 ### Tool errors
 
 As text in a result with `isError: true`:

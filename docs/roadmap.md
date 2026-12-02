@@ -929,6 +929,36 @@ name, color, status, agent, watchActive, ended }` via `session.info` and
 
 ### Step 4 – Flow store
 
+**Done 2026-12-01** (`bays/proxy/src/main/store.test.ts`; `index.test.ts`
+"flows (ADR 0049, step 4)", with the bus test; `e2e/proxy.spec.ts` with a real
+mitmdump). Differences from the plan below:
+
+- The settings field is one line, so rules are separated by `;` as well as by
+  line breaks (decided 2026-12-01). An invalid rule is skipped and named in
+  `state.settingErrors`; the valid ones stay active. When the setting is empty
+  or no rule is valid, the default rules apply. An invalid limit is named the
+  same way and its default applies. Rules classify flows that start after a
+  change; counters keep the classes they counted.
+- `export`, `passThrough` and `renewCa` come with step 6, which holds their
+  logic; step 4 has `state`, `flows`, `flow.get`, `clear`, `pause` and the
+  events `state` and `flow`.
+- Engine `setRules` is not needed: the bay classifies, the addon does not.
+- `flows` takes `session` as the session key (`<origin>/<session id>`) and
+  `before` as a time in ms; its rows carry `session` and include the pause rows
+  (`state: 'paused'`, `time`, `until`), which agents never see.
+- `tls.failed` events become failed `CONNECT host:port` rows (for "Pass through
+  this host" in step 6). Errors (counters, `errorsOnly`) are failed flows and
+  HTTP status 400 and above; `state` is `failed` only for a failed connection.
+- SSE events are split from the stream at blank lines; a compressed event stream
+  is not inflated (bodies stay as sent, as in the addon).
+- Caller check: `{ kind: 'session', bayId: 'dev.hangar.agents' }` and the
+  `local-server` form with a session; any other caller, also another bay's
+  session with the same id, gets `No session`.
+- Step 3's E2E criterion: the flow's session appears under project "shop" in
+  `state` and in `flows` with status 200, read in the proxy bay's page through
+  `window.hangar.invoke` (no view yet); the request to `$HANGAR_MCP_URL` went
+  direct (step 3) and no other flow is listed.
+
 - `src/main/store.ts`: ring buffer by count and bytes, flows keyed by id,
   stream chunks and WebSocket messages appended up to the body limit,
   classification by `rules` (first match wins), counters per project and

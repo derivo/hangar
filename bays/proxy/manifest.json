@@ -6,7 +6,7 @@
   "icon": "icon.svg",
   "ui": "dist/ui/index.html",
   "main": "dist/main/index.js",
-  "uses": ["dev.hangar.agents/session.info"],
+  "uses": ["dev.hangar.agents/session.info", "dev.hangar.agents/project.list"],
   "functions": [
     {
       "name": "proxy.env",
@@ -19,9 +19,49 @@
       "sensitive": false,
       "bayOnly": true,
       "description": "Whether the proxy engine (mitmdump) can serve watched sessions: running (also before its first start), missing or failed, with version and reason."
+    },
+    {
+      "name": "flow.list",
+      "sensitive": true,
+      "description": "Lists the HTTP requests (flows) your session sent through Hangar's proxy, newest first: id, time, method, url, status, class (model-api, telemetry, mcp, packages, other), bytes, duration, state (open, done, failed, tunnel), error. Optional: since (ISO 8601, exclusive), classes, text (part of method or URL), limit (1-200, default 50); more is true when older flows match. Only watched sessions have flows. Headers are redacted; bodies are not and may contain secrets of anything your shell sent."
+    },
+    {
+      "name": "flow.get",
+      "sensitive": true,
+      "description": "One flow of your session by id: the fields of flow.list plus requestHeaders and responseHeaders (redacted, in wire order), requestBody and responseBody ({ encoding: utf8 | base64, data } or null), messages (SSE events and WebSocket messages) and truncated per direction (at most 100,000 characters of data per direction). Bodies are not redacted and may contain secrets of anything your shell sent."
     }
   ],
   "settings": [
+    {
+      "key": "maxFlows",
+      "type": "text",
+      "default": "5000",
+      "label": { "de": "Höchstzahl gespeicherter Anfragen", "en": "Maximum stored requests" },
+      "description": {
+        "de": "Ältere Anfragen werden verworfen. Nur im Speicher.",
+        "en": "Older requests are dropped. Memory only."
+      }
+    },
+    {
+      "key": "maxMegabytes",
+      "type": "text",
+      "default": "200",
+      "label": { "de": "Höchstgröße des Speichers (MB)", "en": "Maximum memory (MB)" },
+      "description": {
+        "de": "Ältere Anfragen werden verworfen, sobald alle zusammen größer sind.",
+        "en": "Older requests are dropped once all together are larger."
+      }
+    },
+    {
+      "key": "rules",
+      "type": "text",
+      "default": "",
+      "label": { "de": "Klassen (Regeln)", "en": "Classes (rules)" },
+      "description": {
+        "de": "Regeln durch ; getrennt: Klasse Host[/Pfad], Host genau oder *.domain; die erste passende gilt, sonst „other“. Ungültige Regeln werden übersprungen und genannt. Leer oder ohne gültige Regel: die Standardregeln.",
+        "en": "Rules separated by ;: class host[/path], host exact or *.domain; the first match wins, else “other”. Invalid rules are skipped and named. Empty or without a valid rule: the default rules."
+      }
+    },
     {
       "key": "mitmdumpPath",
       "type": "text",

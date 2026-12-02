@@ -4,6 +4,9 @@ import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { CallInfo } from '@hangar/sdk';
+import { Bus, type Decision } from '@hangar/bus';
+import type { AddonEvent } from './protocol';
+import type { Counters } from './store';
 import { Ca } from './ca';
 import {
   createProxyBay,
@@ -427,5 +430,347 @@ describe('installAddon', () => {
   it('defaults to the addon of the bay', () => {
     const dir = mkdtempSync(join(tmpdir(), 'hangar-proxy-addon-'));
     expect(readFileSync(installAddon(dir), 'utf8')).toContain('class HangarProxy');
+  });
+});
+
+describe('flows (ADR 0049, step 4)', () => {
+  const T0 = Date.parse('2026-12-01T10:00:00Z');
+  const session = (sessionId: string, bayId = 'dev.hangar.agents'): CallInfo => ({
+    caller: { kind: 'session', bayId, sessionId },
+  });
+  const fn = (ctx: ReturnType<typeof fakeContext>['ctx'], name: string) =>
+    ctx.provide.mock.calls.find(([n]) => n === name)![1];
+  const portOf = (env: ProxyEnv) => Number(env.env.HTTPS_PROXY!.split(':').at(-1));
+
+  /** Two watched sessions of the agent bay and one of the local server, with a flow each. */
+  async function watched(options: ProxyBayOptions = {}) {
+    const s = setup({ now: () => T0, ...options });
+    s.ctx.call.mockImplementation(async (target: string, args: unknown) => {
+      if (target === 'dev.hangar.agents/project.list')
+        return [
+          { id: 'p2', name: 'blog', shared: false },
+          { id: 'p1', name: 'shop', shared: false },
+        ];
+      const { sessionId } = args as { sessionId: string };
+      return {
+        projectId: sessionId === 's2' ? 'p2' : 'p1',
+        project: sessionId === 's2' ? 'blog' : 'shop',
+        name: `Session ${sessionId}`,
+        color: null,
+        status: 'idle',
+        agent: 'claude',
+        watchActive: true,
+      };
+    });
+    await s.bay.activate(s.ctx);
+    const emit = s.engine.onEvent.mock.calls[0]![0] as (e: AddonEvent) => void;
+    const ports = {
+      s1: portOf(await proxyEnv(s.ctx, { sessionId: 's1' })),
+      s2: portOf(await proxyEnv(s.ctx, { sessionId: 's2' })),
+      local: portOf(await proxyEnv(s.ctx, { sessionId: 's1' }, localServer)),
+    };
+    const request = (id: string, port: number, url = `https://example.com/${id}`) =>
+      emit({
+        type: 'flow.request',
+        id,
+        port,
+        time: T0 / 1000,
+        method: 'POST',
+        url,
+        headers: [
+          ['authorization', '•••• (20 chars)'],
+          ['accept', '*/*'],
+        ],
+        body: Buffer.from('{"q":1}').toString('base64'),
+        truncated: false,
+        encoding: null,
+      });
+    request('a1', ports.s1);
+    request('b1', ports.s2);
+    request('l1', ports.local);
+    const list = async (args: unknown, as: CallInfo) => fn(s.ctx, 'flow.list')(args, as);
+    const get = async (args: unknown, as: CallInfo) => fn(s.ctx, 'flow.get')(args, as);
+    return { ...s, emit, ports, request, list, get };
+  }
+
+  it('offers flow.list and flow.get to agents of their own session only, keyed by origin', async () => {
+    const { list, get } = await watched();
+    const s1 = session('s1');
+    expect(await list({}, s1)).toEqual({
+      flows: [
+        {
+          id: 'a1',
+          time: '2026-12-01T10:00:00.000Z',
+          method: 'POST',
+          url: 'https://example.com/a1',
+          status: null,
+          class: 'other',
+          bytesUp: 7,
+          bytesDown: 0,
+          durationMs: null,
+          state: 'open',
+          error: null,
+        },
+      ],
+      more: false,
+    });
+    expect(await list({}, session('s2'))).toMatchObject({ flows: [{ id: 'b1' }] });
+    // The same session id from the local server is another key.
+    const fromServer: CallInfo = {
+      caller: { kind: 'local-server', bayId: 'dev.hangar.agents', sessionId: 's1' },
+    };
+    expect(await list({}, fromServer)).toMatchObject({ flows: [{ id: 'l1' }] });
+    await expect(get({ id: 'b1' }, s1)).rejects.toThrow('Unknown flow');
+    await expect(get({ id: 'nope' }, s1)).rejects.toThrow('Unknown flow');
+    expect(await get({ id: 'a1' }, s1)).toMatchObject({
+      id: 'a1',
+      requestBody: { data: '{"q":1}' },
+    });
+    // Another bay's session with the same id, a bay, the local server without a session.
+    for (const as of [session('s1', 'dev.hangar.other'), agents, localServer]) {
+      await expect(list({}, as)).rejects.toThrow('No session');
+      await expect(get({ id: 'a1' }, as)).rejects.toThrow('No session');
+    }
+  });
+
+  it('pages with since (exclusive) and limit 1–200, default 50', async () => {
+    const { list, emit, ports } = await watched();
+    const s1 = session('s1');
+    for (let i = 0; i < 60; i++)
+      emit({
+        type: 'flow.request',
+        id: `n${i}`,
+        port: ports.s1,
+        time: T0 / 1000 + i + 1,
+        method: 'GET',
+        url: `https://registry.npmjs.org/p${i}`,
+        headers: [],
+        body: null,
+        truncated: false,
+        encoding: null,
+      });
+    const all = (await list({}, s1)) as { flows: { id: string }[]; more: boolean };
+    expect(all.flows).toHaveLength(50);
+    expect(all.flows[0]!.id).toBe('n59');
+    expect(all.more).toBe(true);
+    const since = (await list({ since: new Date(T0 + 59_000).toISOString() }, s1)) as typeof all;
+    expect(since).toEqual({ flows: [expect.objectContaining({ id: 'n59' })], more: false });
+    expect(await list({ classes: ['other'], limit: 1 }, s1)).toMatchObject({
+      flows: [{ id: 'a1' }],
+      more: false,
+    });
+    expect(await list({ text: 'P5', limit: 200 }, s1)).toMatchObject({ more: false });
+    for (const bad of [
+      { limit: 0 },
+      { limit: 201 },
+      { limit: 1.5 },
+      { since: 'gestern' },
+      { classes: 'other' },
+      { text: 3 },
+    ])
+      await expect(list(bad, s1)).rejects.toThrow('Invalid arguments');
+    await expect(list(null, s1)).resolves.toMatchObject({ more: true });
+  });
+
+  it('shows agents the same redacted detail as the UI', async () => {
+    const { get, invoke } = await watched();
+    const agent = await get({ id: 'a1' }, session('s1'));
+    expect(agent).toMatchObject({
+      requestHeaders: [
+        ['authorization', '•••• (20 chars)'],
+        ['accept', '*/*'],
+      ],
+    });
+    expect(await invoke('flow.get', 'a1')).toEqual(agent);
+    await expect(invoke('flow.get', 'nope')).rejects.toThrow('Unknown flow');
+  });
+
+  it('a release for one session does not reach a second session (bus)', async () => {
+    const { ctx, bay, engine } = setup({ now: () => T0 });
+    const answers: Decision[] = ['session', 'deny'];
+    const prompter = { ask: vi.fn(async () => answers.shift() ?? 'deny') };
+    const bus = new Bus({ prompter });
+    const manifest = JSON.parse(
+      readFileSync(new URL('../../manifest.json', import.meta.url), 'utf8'),
+    ) as { functions: { name: string; sensitive: boolean }[] };
+    ctx.provide.mockImplementation((name, handler, inputSchema) => {
+      const spec = manifest.functions.find((f) => f.name === name)!;
+      bus.register(ctx.bayId, { ...spec, inputSchema }, handler);
+    });
+    await bay.activate(ctx);
+    expect(manifest.functions.filter((f) => f.name.startsWith('flow.'))).toEqual([
+      expect.objectContaining({ name: 'flow.list', sensitive: true }),
+      expect.objectContaining({ name: 'flow.get', sensitive: true }),
+    ]);
+    const s1 = { kind: 'session', bayId: 'dev.hangar.agents', sessionId: 's1' } as const;
+    const s2 = { ...s1, sessionId: 's2' };
+    expect(await bus.call(s1, 'dev.hangar.proxy/flow.list', {})).toEqual({
+      flows: [],
+      more: false,
+    });
+    expect(await bus.call(s1, 'dev.hangar.proxy/flow.list', {})).toEqual({
+      flows: [],
+      more: false,
+    });
+    await expect(bus.call(s2, 'dev.hangar.proxy/flow.list', {})).rejects.toThrow('Access denied');
+    expect(prompter.ask).toHaveBeenCalledTimes(2);
+    expect(engine.listen).not.toHaveBeenCalled();
+  });
+
+  it('gives the UI its state: engine, projects in the agent bay order with sessions and counters', async () => {
+    const { invoke, ctx } = await watched();
+    const state = (await invoke('state')) as {
+      engine: EngineStatus;
+      paused: boolean;
+      settingErrors: string[];
+      projects: {
+        id: string;
+        name: string;
+        counters: Counters;
+        sessions: { key: string; name: string; counters: Counters }[];
+      }[];
+    };
+    expect(state.engine.state).toBe('running');
+    expect(state.paused).toBe(false);
+    expect(state.settingErrors).toEqual([]);
+    expect(state.projects.map((p) => [p.name, p.sessions.map((s) => s.key)])).toEqual([
+      ['blog', ['dev.hangar.agents/s2']],
+      ['shop', ['dev.hangar.agents/s1', 'local-server:dev.hangar.agents/s1']],
+    ]);
+    expect(state.projects[1]!.counters).toEqual({
+      requests: 2,
+      bytesUp: 0,
+      bytesDown: 0,
+      errors: 0,
+      classes: { other: 2 },
+    });
+    expect(state.projects[1]!.sessions[0]).toMatchObject({
+      sessionId: 's1',
+      name: 'Session s1',
+      agent: 'claude',
+      ended: false,
+      counters: { requests: 1 },
+    });
+    expect(ctx.call).toHaveBeenCalledWith('dev.hangar.agents/project.list', {});
+    // Without an answer from the agent bay the last values hold.
+    const fresh = await watched();
+    fresh.ctx.call.mockRejectedValue(new Error('No bay'));
+    const bare = (await fresh.invoke('state')) as typeof state;
+    expect(bare.projects).toHaveLength(2);
+  });
+
+  it('lists, filters and clears flows for the UI; pause stops capture and adds the marker', async () => {
+    const { invoke, engine, request, ports } = await watched();
+    expect(await invoke('flows', { project: 'p1', limit: 10 })).toMatchObject({
+      flows: [
+        { id: 'l1', session: 'local-server:dev.hangar.agents/s1' },
+        { id: 'a1', session: 'dev.hangar.agents/s1' },
+      ],
+      more: false,
+    });
+    expect(await invoke('flows', { session: 'dev.hangar.agents/s2', limit: 10 })).toMatchObject({
+      flows: [{ id: 'b1' }],
+    });
+    expect(
+      await invoke('flows', { text: 'nothing', errorsOnly: true, classes: ['mcp'], limit: 10 }),
+    ).toEqual({
+      flows: [],
+      more: false,
+    });
+
+    await invoke('pause', true);
+    expect(engine.setCapture).toHaveBeenLastCalledWith(false);
+    request('during', ports.s1);
+    await invoke('pause', false);
+    expect(engine.setCapture).toHaveBeenLastCalledWith(true);
+    const rows = (await invoke('flows', { session: 'dev.hangar.agents/s1', limit: 10 })) as {
+      flows: { id: string; state: string }[];
+    };
+    expect(rows.flows.map((f) => f.id)).toEqual(['pause-1', 'a1']);
+    expect(rows.flows[0]!.state).toBe('paused');
+
+    await invoke('clear', { project: 'p1' });
+    expect(await invoke('flows', { limit: 10 })).toMatchObject({
+      flows: [{ id: 'pause-1' }, { id: 'b1' }],
+    });
+    await invoke('clear', { session: 'dev.hangar.agents/s2' });
+    expect(await invoke('flows', { limit: 10 })).toMatchObject({ flows: [{ id: 'pause-1' }] });
+    await invoke('clear', {});
+    expect(await invoke('flows', { limit: 10 })).toEqual({ flows: [], more: false });
+  });
+
+  it('sends new and changed flows and the state to the UI, batched', async () => {
+    const { ctx } = await watched();
+    await vi.waitFor(() =>
+      expect(ctx.ui.send).toHaveBeenCalledWith('flow', [
+        expect.objectContaining({ id: 'a1', session: 'dev.hangar.agents/s1' }),
+        expect.objectContaining({ id: 'b1' }),
+        expect.objectContaining({ id: 'l1' }),
+      ]),
+    );
+    expect(ctx.ui.send).toHaveBeenCalledWith('state', expect.objectContaining({ paused: false }));
+  });
+
+  it('applies the limits and rules of the settings; names invalid ones', async () => {
+    const values: Record<string, string> = {
+      maxFlows: '2',
+      maxMegabytes: 'viel',
+      rules: 'eigene example.com/a3\nkaputt',
+    };
+    const s = setup({ now: () => T0 });
+    s.ctx.settings.get.mockImplementation((key: string) => values[key]);
+    s.ctx.call.mockRejectedValue(new Error('No bay'));
+    await s.bay.activate(s.ctx);
+    const emit = s.engine.onEvent.mock.calls[0]![0] as (e: AddonEvent) => void;
+    const port = portOf(await proxyEnv(s.ctx, { sessionId: 's1' }));
+    const req = (id: string) =>
+      emit({
+        type: 'flow.request',
+        id,
+        port,
+        time: T0 / 1000,
+        method: 'GET',
+        url: `https://example.com/${id}`,
+        headers: [],
+        body: null,
+        truncated: false,
+        encoding: null,
+      });
+    for (const id of ['a1', 'a2', 'a3']) req(id);
+    const flows = (await s.invoke('flows', { limit: 10 })) as {
+      flows: { id: string; class: string }[];
+    };
+    // maxFlows 2 holds; the invalid rule is skipped, the valid one applies.
+    expect(flows.flows.map((f) => [f.id, f.class])).toEqual([
+      ['a3', 'eigene'],
+      ['a2', 'other'],
+    ]);
+    expect(((await s.invoke('state')) as { settingErrors: string[] }).settingErrors).toEqual([
+      'maxMegabytes: viel is not a positive whole number, 200 applies',
+      'rules: Rule 2: kaputt',
+    ]);
+    values.rules = 'eigene example.com/a4';
+    values.maxFlows = '';
+    const changed = s.settingsChanged();
+    changed({ key: 'rules', value: values.rules });
+    req('a4');
+    const after = (await s.invoke('flows', { limit: 1 })) as typeof flows;
+    expect(after.flows[0]).toMatchObject({ id: 'a4', class: 'eigene' });
+    expect(s.ctx.ui.send).toHaveBeenCalledWith(
+      'state',
+      expect.objectContaining({
+        settingErrors: ['maxMegabytes: viel is not a positive whole number, 200 applies'],
+      }),
+    );
+    expect(s.engine.restart).not.toHaveBeenCalled();
+  });
+
+  it('drops flows of a port after its session ended and was unbound', async () => {
+    const { ctx, request, ports, engine, list } = await watched();
+    ended(ctx)({ bayId: 'dev.hangar.agents', sessionId: 's1' });
+    await vi.waitFor(() => expect(engine.unlisten).toHaveBeenCalledWith(ports.s1));
+    request('late', ports.s1);
+    // Its earlier flows stay with the session.
+    expect(await list({}, session('s1'))).toMatchObject({ flows: [{ id: 'a1' }] });
   });
 });
