@@ -15,6 +15,7 @@ import { beforeEach, describe, expect, it, vi, type Mock } from 'vitest';
 import {
   restoreMarker,
   restoreSuffix,
+  PENDING_INPUT_LIMIT,
   SCROLLBACK_LIMIT,
   SessionManager,
   trimScrollback,
@@ -769,6 +770,96 @@ describe('sessions', () => {
     ]);
     manager.removeSegment(session.id, 'tokens');
     expect(manager.view().sessions[0]!.statusbar.map((s) => s.key)).toEqual(['model']);
+  });
+
+  describe('input while the shell starts', () => {
+    const answer = { env: { HTTPS_PROXY: 'http://hangar:pw@127.0.0.1:50001' } };
+    /** A watched session whose `proxy.env` answers only when the test says so. */
+    async function waiting() {
+      const answers: ((a: typeof answer) => void)[] = [];
+      const failures: ((e: Error) => void)[] = [];
+      deps.proxyEnv = vi.fn(
+        () =>
+          new Promise<typeof answer>((resolve, reject) => {
+            answers.push(resolve);
+            failures.push(reject);
+          }),
+      );
+      const manager = new SessionManager(deps);
+      const project = await manager.addProject(repo);
+      manager.setProjectWatchTraffic(project.id, true);
+      const session = await manager.createSession(project.id);
+      await vi.waitFor(() => expect(answers).toHaveLength(1));
+      return { manager, session, answers, failures };
+    }
+
+    it('delivers keys typed before a watched shell exists once it starts, in order', async () => {
+      const { manager, session, answers } = await waiting();
+      manager.input(session.id, 'echo "a');
+      manager.input(session.id, ' b"\r');
+      answers[0]!(answer);
+      await vi.waitFor(() => expect(deps.spawn.all).toHaveLength(1));
+      manager.input(session.id, 'x');
+      expect(deps.spawn.all[0]!.written).toEqual(['echo "a b"\r', 'x']);
+    });
+
+    it('delivers keys typed while passwords are resolved (unwatched)', async () => {
+      let resolve: (v: Record<string, string>) => void = () => {};
+      deps.resolveSecrets = vi.fn(() => new Promise<Record<string, string>>((r) => (resolve = r)));
+      const manager = new SessionManager(deps);
+      const project = await manager.addProject(repo);
+      const session = await manager.createSession(project.id, { T: { secret: 'A' } });
+      manager.input(session.id, 'ls\r');
+      resolve({ A: 'v' });
+      await vi.waitFor(() => expect(deps.spawn.all).toHaveLength(1));
+      expect(deps.spawn.all[0]!.written).toEqual(['ls\r']);
+    });
+
+    it('drops the keys when the start fails', async () => {
+      const { manager, session, failures } = await waiting();
+      manager.input(session.id, 'rm -rf build\r');
+      failures[0]!(new Error('mitmdump not found'));
+      await vi.waitFor(() => expect(manager.buffer(session.id)).toContain('mitmdump not found'));
+      manager.input(session.id, 'late\r');
+      deps.proxyEnv = vi.fn(async () => answer);
+      manager.restart(session.id);
+      await vi.waitFor(() => expect(deps.spawn.all).toHaveLength(1));
+      expect(deps.spawn.all[0]!.written).toEqual([]);
+    });
+
+    it('drops the keys of a start a newer one superseded', async () => {
+      const { manager, session, answers } = await waiting();
+      manager.input(session.id, 'old\r');
+      manager.restart(session.id);
+      await vi.waitFor(() => expect(answers).toHaveLength(2));
+      manager.input(session.id, 'new\r');
+      answers[0]!(answer);
+      answers[1]!(answer);
+      await vi.waitFor(() => expect(deps.spawn.all).toHaveLength(1));
+      expect(deps.spawn.all[0]!.written).toEqual(['new\r']);
+    });
+
+    it('drops the keys on shutdown and takes no more (Codex review)', async () => {
+      const { manager, session, answers } = await waiting();
+      manager.input(session.id, 'secret');
+      manager.shutdown();
+      manager.input(session.id, 'more');
+      const live = (manager as unknown as { live: Map<string, { pending?: string }> }).live;
+      expect(live.get(session.id)!.pending).toBeUndefined();
+      answers[0]!(answer);
+      await new Promise((r) => setTimeout(r, 10));
+      expect(deps.spawn.all).toHaveLength(0);
+    });
+
+    it(`keeps at most ${PENDING_INPUT_LIMIT} characters; input beyond is dropped`, async () => {
+      const { manager, session, answers } = await waiting();
+      manager.input(session.id, 'a'.repeat(PENDING_INPUT_LIMIT - 1));
+      manager.input(session.id, 'bc');
+      manager.input(session.id, 'd');
+      answers[0]!(answer);
+      await vi.waitFor(() => expect(deps.spawn.all).toHaveLength(1));
+      expect(deps.spawn.all[0]!.written).toEqual([`${'a'.repeat(PENDING_INPUT_LIMIT - 1)}d`]);
+    });
   });
 
   it('closes sessions and keeps worktrees with uncommitted changes', async () => {

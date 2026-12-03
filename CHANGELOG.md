@@ -17,6 +17,10 @@ All notable changes to this project. Format based on
 - The proxy bay shows the traffic of watched sessions (ADR 0049, step 5): the engine with version and ports or the install hint, "Pause"/"Resume" and "Clear"; the watched sessions by project in the agent bay's order (collapsible, status as text, ended ones marked) as filters; a filter field, class chips with counts, "Errors only" and "Follow"; a virtual table of up to 5 000 rows (↑/↓ move the selection, Enter opens the detail); the detail with the tabs "Overview", "Request", "Response", "Stream" and "Headers" (JSON pretty-printed, redacted values marked) and "Copy as curl (headers redacted)". Texts in German and English. HAR export and "Pass through this host" follow with step 6.
 - `session.info` of the agent bay also returns `color`, `status`, `agent` and `watchActive` (additive, for the proxy bay).
 
+### Fixed
+
+- Keys typed into an agent session while its shell starts are no longer lost: a watched session waits for `proxy.env`, a session with passwords for `secret.resolve`, and input of that wait (up to 65 536 characters, `PENDING_INPUT_LIMIT`; input beyond is dropped) reaches the shell in order once it starts. If the start fails (`Shell not started`), a restart supersedes it or Hangar shuts down, the waiting input is dropped.
+
 ## [0.9.3] - 2026-11-30
 
 ### Added
