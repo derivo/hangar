@@ -234,6 +234,8 @@ export function createProxyBay(
       const known = new Set<string>();
       /** CA generation of the last `proxy.env` answer per session key. */
       const generations = new Map<string, number>();
+      /** Ends per session key: an answer retried after a renewal stops once its session ended. */
+      const ends = new Map<string, number>();
       /** A renewal in progress: `proxy.env` answers only after it. */
       let renewing: Promise<void> | undefined;
       const passFile = join(ctx.dataDir, 'pass-through.json');
@@ -376,8 +378,11 @@ export function createProxyBay(
           const key = `${origin}/${sessionId}`;
           // Nothing is answered while the CA is renewed (ADR 0049, "Trust"); one that started
           // before the renewal is built again.
+          const end = ends.get(key);
           for (;;) {
             while (renewing) await renewing.catch(() => {});
+            // Ended while it waited: binding now would leave a port that nobody unbinds.
+            if (ends.get(key) !== end) throw new Error('Session ended');
             const generation = ca.generation;
             try {
               const answer = await answerEnv(key, sessionId, inherited);
@@ -442,6 +447,7 @@ export function createProxyBay(
       }
       ctx.onAgentSessionEnded(({ bayId, sessionId }) => {
         const key = `${bayId}/${sessionId}`;
+        ends.set(key, (ends.get(key) ?? 0) + 1);
         const binding = ports.get(key);
         if (!binding) return;
         ports.delete(key);

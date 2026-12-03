@@ -15,8 +15,13 @@ const text = (buf: Buffer) =>
 
 function entry(store: FlowStore, f: StoredFlow) {
   const summary = store.summary(f);
-  // A CONNECT row (tunnel, failed TLS) has `host:port` as its URL.
-  const url = f.method === 'CONNECT' ? `https://${f.url}` : f.url;
+  // A CONNECT row (tunnel, failed TLS) has `host:port` as its URL; IPv6 goes in brackets.
+  const at = f.url.lastIndexOf(':');
+  const host = f.url.slice(0, at);
+  const url =
+    f.method !== 'CONNECT'
+      ? f.url
+      : `https://${host.includes(':') && !host.startsWith('[') ? `[${host}]` : host}${f.url.slice(at)}`;
   let queryString: { name: string; value: string }[] = [];
   try {
     queryString = [...new URL(url).searchParams].map(([name, value]) => ({ name, value }));

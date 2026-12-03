@@ -912,6 +912,12 @@ describe('flows (ADR 0049, step 4)', () => {
       (e) => (e.request as { method: string }).method === 'CONNECT',
     ) as { request: { url: string }; _hangar: { state: string; error: string } };
     expect(tls.request.url).toBe('https://pinned.invalid:8443');
+    // IPv6 in brackets, so the URL parses (review 2026-12-03).
+    emit({ type: 'tls.failed', port: ports.s1, host: '2001:db8::1', hostPort: 8443, error: null });
+    const urls = ((await invoke('export', {})) as Har).log.entries.map(
+      (e) => (e.request as { url: string }).url,
+    );
+    expect(urls).toContain('https://[2001:db8::1]:8443');
     expect(tls._hangar).toMatchObject({ state: 'failed', error: 'certificate unknown' });
     // Binary bodies as base64; SSE events as the response text.
     emit({
@@ -1076,6 +1082,56 @@ describe('flows (ADR 0049, step 4)', () => {
     expect(restarted.env.HTTPS_PROXY).toBe(before.env.HTTPS_PROXY);
     expect(restarted.bundle).toMatch(/[/\\]bundles[/\\]2[/\\]/);
     expect((await stale())['dev.hangar.agents/s1']).toBe(false);
+  });
+
+  it('does not bind again for a session that ended while its answer waited for a renewal (review 2026-12-03)', async () => {
+    const s = await watched();
+    const { invoke, engine, ctx } = s;
+    const confdir = join(s.dataDir, 'ca');
+    // A rebind of s1 is held, so its proxy.env is past the gate when the renewal starts.
+    let rebound!: () => void;
+    engine.listen.mockImplementationOnce(() => new Promise<void>((r) => (rebound = r)));
+    const answer = proxyEnv(ctx, { sessionId: 's1' });
+    await vi.waitFor(() => expect(rebound).toBeDefined());
+    engine.restart.mockImplementationOnce(async () => {
+      writeFileSync(join(confdir, 'mitmproxy-ca-cert.pem'), CA);
+    });
+    const renewal = invoke('renewCa');
+    ended(ctx)({ bayId: 'dev.hangar.agents', sessionId: 's1' });
+    rebound();
+    await renewal;
+    await expect(answer).rejects.toThrow('Session ended');
+    await vi.waitFor(() => expect(engine.unlisten).toHaveBeenCalledWith(s.ports.s1));
+    // No new port for the ended session.
+    expect(new Set(engine.listen.mock.calls.map(([p]) => p))).toEqual(
+      new Set([s.ports.s1, s.ports.s2, s.ports.local]),
+    );
+  });
+
+  it('does not bind for a session that ended while its call waited for a renewal (second pass)', async () => {
+    const s = await watched();
+    const { invoke, engine, ctx } = s;
+    let release!: () => void;
+    engine.restart.mockImplementationOnce(
+      () =>
+        new Promise<void>((resolve) => {
+          release = () => {
+            writeFileSync(join(s.dataDir, 'ca', 'mitmproxy-ca-cert.pem'), CA);
+            resolve();
+          };
+        }),
+    );
+    const renewal = invoke('renewCa');
+    await vi.waitFor(() => expect(release).toBeDefined());
+    const answer = proxyEnv(ctx, { sessionId: 's1' });
+    ended(ctx)({ bayId: 'dev.hangar.agents', sessionId: 's1' });
+    release();
+    await renewal;
+    await expect(answer).rejects.toThrow('Session ended');
+    await vi.waitFor(() => expect(engine.unlisten).toHaveBeenCalledWith(s.ports.s1));
+    expect(new Set(engine.listen.mock.calls.map(([p]) => p))).toEqual(
+      new Set([s.ports.s1, s.ports.s2, s.ports.local]),
+    );
   });
 
   it('renews a CA of a stopped engine without starting it, and once at a time', async () => {

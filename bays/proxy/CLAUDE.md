@@ -126,7 +126,9 @@ Events (stdout): `hello { version }` at start, `flow.request`, `flow.response`
   removes the CA and starts the next generation, a started engine restarts with its
   listeners (mitmdump writes the new CA, 0600 by its own umask, folder 0700), then
   answers resume. An answer that was being built when the renewal began is built
-  again. Port and password stay; bundles of the old generation stay unchanged and are
+  again; a call whose session ended while it waited fails with `Session ended` instead
+  of binding a port nobody unbinds. `ignore` and `capture` sent during an engine start
+  wait for it, so the running mitmdump gets the current value. Port and password stay; bundles of the old generation stay unchanged and are
   not removed yet.
 - Settings are single-line text fields: rules are separated by `;` (or line
   breaks). An invalid rule is skipped and named in `state.settingErrors`; the
