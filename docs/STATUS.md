@@ -502,7 +502,10 @@ after a cold start`: a stored watched session restores with proxy variables
   origin keys, callers, `proxy.status` as `{ engine, version?, reason? }`), `sessions.test.ts`; agent bay
   `sessions.test.ts` ("watching traffic": override of inherited `https_proxy` and
   `no_proxy=*`, no call when unwatched, failure blocks the start, last answer
-  counts, `GIT_CONFIG_*` appended also on a restart, switched off it starts),
+  counts, `GIT_CONFIG_*` appended also on a restart, switched off it starts;
+  "input while the shell starts": keys typed during `proxy.env` or
+  `secret.resolve` arrive in order, dropped on a failed or superseded start,
+  at most `PENDING_INPUT_LIMIT` characters),
   `functions.test.ts` (`session.info` fields), UI tests of `ProjectPane`,
   `ProjectTree`, `App`. Flows under project and session and `flow.list`: see
   step 4 below. Not checked: Windows and Linux locally (CI), both agents
@@ -534,8 +537,9 @@ after a cold start`: a stored watched session restores with proxy variables
   walked (one stop for the rows, one for the tabs), axe-core light and dark 0
   findings, 200 % zoom (one column, no horizontal scroll, controls reachable, axe
   0 findings); 5 000 rows virtual (under 200 rows in the DOM), scrolled top to
-  bottom in 2 s with `requestAnimationFrame`: p95 9.1–18.9 ms locally, frame times
-  attached to the test. Unit: `App.test.tsx` (filters, collapse, keyboard, tabs,
+  bottom in 2 s with `requestAnimationFrame`: asserted is no long task (above
+  50 ms) while scrolling (locally none in 18 of 19 runs; with virtualization off 100–118 ms);
+  frame times (p95 9.1–18.9 ms locally) are only attached with the long tasks. Unit: `App.test.tsx` (filters, collapse, keyboard, tabs,
   untrusted content as text, curl, live rows, pause, clear, empty states),
   `format.test.ts`, `index.test.ts` (`state.missing`, `maxFlows`). Not checked:
   a screen reader by hand, real agent traffic in the view, Windows and Linux (E2E

@@ -235,14 +235,14 @@ test.describe(`a watched session${tools.missing ? ` (skipped: ${tools.missing})`
       };
       expect(own.flows.map((f) => f.url)).toEqual([url]);
       await shell.getByRole('button', { name: 'Agents' }).click();
+      const pane = agents.locator('section.pane:visible');
+      const paneA = await pane.getAttribute('aria-label');
       await agents.getByRole('button', { name: 'Neue Session in shop' }).click();
-      // A watched shell starts only after the proxy bay answered; keys typed while it starts
-      // can get lost (seen on CI and locally), so read the token again until it is one.
-      let tokenB = '';
-      await expect(async () => {
-        tokenB = await shellOutput(agents, 'echo "$HANGAR_TOKEN"', join(tmp, 'b'));
-        expect(tokenB).toMatch(/^\S{20,}$/);
-      }).toPass({ timeout: 60_000 });
+      // Typed before the field shows the new session, keys would go to the first one.
+      await expect(pane).not.toHaveAttribute('aria-label', paneA!);
+      // A watched shell starts only after the proxy bay answered; keys typed meanwhile wait for it.
+      const tokenB = await shellOutput(agents, 'echo "$HANGAR_TOKEN"', join(tmp, 'b'));
+      expect(tokenB).toMatch(/^\S{20,}$/);
       expect(tokenB, 'token of the second session').not.toBe(tokenA);
       expect(await proxyTool(tokenB, mcpUrl, 'flow.list')).toEqual({ flows: [], more: false });
       await expect(proxyTool(tokenB, mcpUrl, 'flow.get', { id: own.flows[0]!.id })).rejects.toThrow(
