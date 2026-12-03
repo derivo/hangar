@@ -540,6 +540,28 @@ after a cold start`: a stored watched session restores with proxy variables
   `format.test.ts`, `index.test.ts` (`state.missing`, `maxFlows`). Not checked:
   a screen reader by hand, real agent traffic in the view, Windows and Linux (E2E
   runs on macOS only). Review: `docs/reviews/2026-12-02-proxy-ui.md`.
+- **Proxy bay, export, pass-through, CA renewal** (ADR 0049, step 6, 2026-12-03):
+  `e2e/proxy-ca.spec.ts` with a real `mitmdump` 12.3.1 on macOS: a watched session's
+  `curl` with an `Authorization` header goes through; "Als HAR exportieren" by keyboard
+  (Escape returns the focus, Tab order radio, Cancel, Save) saves a HAR 1.2 file with
+  that request and without the token; "CA erneuern" with confirmation: the running shell
+  is named "neu starten, um der neuen CA zu vertrauen" and its `curl` fails TLS (exit
+  60), after "Shell neu starten" it works and the name is gone; a `curl --cacert` that
+  trusts only the server's CA fails at mitmproxy's certificate, "Host durchreichen:
+  127.0.0.1:<port>" on its failed row lists the host, and the next `curl` gets the
+  server's own certificate and a tunnel row. axe-core light and dark 0 findings on the
+  export dialog, the renewal dialog, the named session, the pass-through action and the
+  list; 200 % zoom (buttons reachable, no horizontal scroll). Unit: `index.test.ts`
+  (HAR shape, redaction as stored, base64, SSE, WebSocket, CONNECT rows; pattern
+  escaped and anchored, also with Python's `re.search` as mitmproxy: `pinned.invalid:8443`
+  matches, `xpinned.invalid:8443` and `pinned.invalid:443` do not; list kept across a
+  restart; invalid host or port refused; renewal: `proxy.env` waits during the swap,
+  new generation path, old bundle unchanged, `staleCa` until the next answer, stopped
+  engine not started), `App.test.tsx`. Direct connections of `codex exec` during an
+  outage and with an untrusted CA: ADR 0049, threat model (observed outside Hangar with
+  the same variables). **Manual, not done:** open an exported HAR in a browser's network
+  panel (Chrome DevTools: Network → Import HAR); a screen reader by hand; Windows and
+  Linux.
 - **Server in operation, phase 12** (ADR 0029): `pnpm test:container` builds the
   production image and checks with Docker Desktop (Linux arm64): runs as uid
   1000, `/data` with mode 700, health check `healthy`, agent bay loaded, no

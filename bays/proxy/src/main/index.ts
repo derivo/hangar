@@ -6,6 +6,7 @@ import { fileURLToPath } from 'node:url';
 import type { BayContext, BayMain, CallInfo } from '@hangar/sdk';
 import { Ca, CERT_VARS } from './ca';
 import { findMitmdump, MitmEngine, type Engine } from './engine';
+import { har } from './har';
 import { Sessions, type SessionEntry } from './sessions';
 import {
   FlowStore,
@@ -72,6 +73,26 @@ const AGENTS = 'dev.hangar.agents';
 const REUSE_MS = 60_000;
 const NO_PROXY = 'localhost,127.0.0.1,::1';
 
+/**
+ * The `ignore_hosts` entry of a passed-through `host:port` (ADR 0049, "Pass-through hosts"):
+ * mitmproxy runs `re.search` on `host:port`, so it is escaped and anchored at both ends.
+ */
+export const ignorePattern = (hostPort: string) => `^${hostPort.replace(/[^\w:]/g, '\\$&')}$`;
+
+/** Host and port of a pass-through, checked: they come from traffic. */
+function parseHostPort(args: unknown): { hostPort: string; remove: boolean } {
+  const { host, port, remove } = (args ?? {}) as Record<string, unknown>;
+  if (
+    typeof host !== 'string' ||
+    !/^[\w.:[\]-]+$/.test(host) ||
+    !Number.isInteger(port) ||
+    (port as number) < 1 ||
+    (port as number) > 65_535
+  )
+    throw new Error('Invalid host or port');
+  return { hostPort: `${host.toLowerCase()}:${port as number}`, remove: remove === true };
+}
+
 export function freePort(): Promise<number> {
   return new Promise((resolve, reject) => {
     const server = createServer();
@@ -126,6 +147,8 @@ export interface SessionState extends Partial<SessionEntry> {
   key: string;
   sessionId: string;
   counters: Counters;
+  /** The running shell trusts an older CA: it must restart to trust the new one. */
+  staleCa: boolean;
 }
 
 /** What the UI's `state` answers (roadmap step 4). */
@@ -138,6 +161,8 @@ export interface ProxyState {
   missing: string | null;
   /** The store's row limit: the UI keeps no more rows than that. */
   maxFlows: number;
+  /** Passed-through `host:port` entries, intercepted no more from the next connection. */
+  passThrough: string[];
   /** In the order of the agent bay; sessions without a known project come last (id `null`). */
   projects: {
     id: string | null;
@@ -207,6 +232,20 @@ export function createProxyBay(
       const portKeys = new Map<number, string>();
       /** Session keys that called `proxy.env`. */
       const known = new Set<string>();
+      /** CA generation of the last `proxy.env` answer per session key. */
+      const generations = new Map<string, number>();
+      /** A renewal in progress: `proxy.env` answers only after it. */
+      let renewing: Promise<void> | undefined;
+      const passFile = join(ctx.dataDir, 'pass-through.json');
+      let passThrough: string[] = [];
+      try {
+        passThrough = JSON.parse(readFileSync(passFile, 'utf8')) as string[];
+      } catch {
+        // None yet.
+      }
+      const applyPassThrough = async () => current.ignore(passThrough.map(ignorePattern));
+      if (passThrough.length)
+        void applyPassThrough().catch((e: Error) => console.warn(`[proxy] ignore: ${e.message}`));
 
       const setting = (key: string) => String(ctx.settings.get(key) ?? '');
       let settingErrors: string[] = [];
@@ -246,11 +285,17 @@ export function createProxyBay(
                 sessions: [],
               }),
             );
+          const generation = generations.get(key);
           project.sessions.push({
             ...info,
             key,
             sessionId: key.slice(key.indexOf('/') + 1),
             counters: store.counters(key),
+            staleCa:
+              generation !== undefined &&
+              generation < ca.generation &&
+              !info?.ended &&
+              info?.watchActive !== false,
           });
         }
         const list = [...projects.values()].filter((p) => p.sessions.length);
@@ -264,6 +309,7 @@ export function createProxyBay(
           settingErrors,
           missing: s.engine === 'missing' ? (s.reason ?? null) : null,
           maxFlows,
+          passThrough,
           projects: list,
         };
       };
@@ -328,41 +374,21 @@ export function createProxyBay(
           const origin = originOf(info);
           const { sessionId, inherited } = parseArgs(args);
           const key = `${origin}/${sessionId}`;
-          let binding = ports.get(key);
-          let ready: Promise<unknown> = binding ?? Promise.resolve();
-          if (!binding) {
-            binding = bind(key);
-            ports.set(key, binding);
-            // A failed bind is not kept: the next shell start tries again.
-            binding.catch(() => ports.get(key) === binding && ports.delete(key));
-          } else {
-            // The engine may have lost it since (failed, or a restart could not bind it
-            // again): bind it again, a no-op for a bound port, or fail with the reason.
-            // Registered before any await, so an end waits for it before it unbinds.
-            ready = binding.then(({ port, password }) => current.listen(port, password));
-            rebinding.set(key, Promise.all([rebinding.get(key), ready.catch(() => {})]));
+          // Nothing is answered while the CA is renewed (ADR 0049, "Trust"); one that started
+          // before the renewal is built again.
+          for (;;) {
+            while (renewing) await renewing.catch(() => {});
+            const generation = ca.generation;
+            try {
+              const answer = await answerEnv(key, sessionId, inherited);
+              if (renewing || ca.generation !== generation) continue;
+              generations.set(key, generation);
+              return answer;
+            } catch (e) {
+              if (renewing || ca.generation !== generation) continue;
+              throw e;
+            }
           }
-          const { port, password } = await binding;
-          await ready;
-          known.add(key);
-          void sessions.refresh(key, sessionId);
-          const bundle = ca.bundle(sessionId, inherited);
-          const url = `http://hangar:${password}@127.0.0.1:${port}`;
-          const env: Record<string, string> = {};
-          for (const name of ['HTTPS_PROXY', 'HTTP_PROXY', 'ALL_PROXY']) {
-            env[name] = url;
-            env[name.toLowerCase()] = url;
-          }
-          env.NO_PROXY = env.no_proxy = NO_PROXY;
-          for (const name of CERT_VARS) env[name] = bundle;
-          env.GIT_HTTP_PROXY_AUTHMETHOD = 'basic';
-          return {
-            env,
-            bundle,
-            caFile: ca.caOnly(),
-            // Git for Windows' schannel ignores GIT_SSL_CAINFO (ADR 0049, spike point 7).
-            ...(platform === 'win32' && { gitConfig: [['http.sslBackend', 'openssl']] }),
-          };
         },
         {
           type: 'object',
@@ -373,6 +399,47 @@ export function createProxyBay(
           required: ['sessionId'],
         },
       );
+      async function answerEnv(
+        key: string,
+        sessionId: string,
+        inherited: Record<string, string>,
+      ): Promise<ProxyEnv> {
+        let binding = ports.get(key);
+        let ready: Promise<unknown> = binding ?? Promise.resolve();
+        if (!binding) {
+          binding = bind(key);
+          ports.set(key, binding);
+          // A failed bind is not kept: the next shell start tries again.
+          binding.catch(() => ports.get(key) === binding && ports.delete(key));
+        } else {
+          // The engine may have lost it since (failed, or a restart could not bind it
+          // again): bind it again, a no-op for a bound port, or fail with the reason.
+          // Registered before any await, so an end waits for it before it unbinds.
+          ready = binding.then(({ port, password }) => current.listen(port, password));
+          rebinding.set(key, Promise.all([rebinding.get(key), ready.catch(() => {})]));
+        }
+        const { port, password } = await binding;
+        await ready;
+        known.add(key);
+        void sessions.refresh(key, sessionId);
+        const bundle = ca.bundle(sessionId, inherited);
+        const url = `http://hangar:${password}@127.0.0.1:${port}`;
+        const env: Record<string, string> = {};
+        for (const name of ['HTTPS_PROXY', 'HTTP_PROXY', 'ALL_PROXY']) {
+          env[name] = url;
+          env[name.toLowerCase()] = url;
+        }
+        env.NO_PROXY = env.no_proxy = NO_PROXY;
+        for (const name of CERT_VARS) env[name] = bundle;
+        env.GIT_HTTP_PROXY_AUTHMETHOD = 'basic';
+        return {
+          env,
+          bundle,
+          caFile: ca.caOnly(),
+          // Git for Windows' schannel ignores GIT_SSL_CAINFO (ADR 0049, spike point 7).
+          ...(platform === 'win32' && { gitConfig: [['http.sslBackend', 'openssl']] }),
+        };
+      }
       ctx.onAgentSessionEnded(({ bayId, sessionId }) => {
         const key = `${bayId}/${sessionId}`;
         const binding = ports.get(key);
@@ -472,6 +539,35 @@ export function createProxyBay(
         await current.setCapture(!on);
         if (!on) store.pause(false);
         ctx.ui.send('state', state());
+      });
+      ctx.ui.handle('export', (args) => {
+        const { ids } = (args ?? {}) as { ids?: unknown };
+        const flows = Array.isArray(ids)
+          ? ids.map((id) => (typeof id === 'string' ? store.get(id) : undefined))
+          : store.query({ limit: Infinity }).flows;
+        const stored = flows.filter((f): f is StoredFlow => !!f && 'key' in f);
+        return har(store, stored, ctx.hangarVersion);
+      });
+      ctx.ui.handle('passThrough', async (args) => {
+        const { hostPort, remove } = parseHostPort(args);
+        const next = passThrough.filter((h) => h !== hostPort);
+        if (!remove) next.push(hostPort);
+        writeFileSync(passFile, JSON.stringify(next));
+        passThrough = next;
+        await applyPassThrough();
+        ctx.ui.send('state', state());
+      });
+      ctx.ui.handle('renewCa', () => {
+        // In the order of ADR 0049: answers blocked, new CA and generation, engine restarted
+        // with its listeners (mitmdump writes the new CA), then answers again.
+        renewing ??= (async () => {
+          ca.renew();
+          if (current.status().state !== 'stopped') await current.restart();
+        })().finally(() => {
+          renewing = undefined;
+          ctx.ui.send('state', state());
+        });
+        return renewing;
       });
       ctx.settings.onChange(({ key }) => {
         if (STORE_SETTINGS.includes(key)) {
