@@ -344,12 +344,18 @@ test('the proxy bay UI: filters, keyboard, detail tabs, live rows, pause, clear,
       }
       return times;
     });
-    const frames = await page.evaluate(async () => {
+    expect(await page.evaluate(() => PerformanceObserver.supportedEntryTypes)).toContain(
+      'longtask',
+    );
+    const { frames, longTasks } = await page.evaluate(async () => {
       const el = document.querySelector('.table-wrap')!;
       el.scrollTop = 0;
       const frame = () => new Promise<number>((r) => requestAnimationFrame(r));
       await frame();
       await frame();
+      const entries: PerformanceEntry[] = [];
+      const observer = new PerformanceObserver((list) => entries.push(...list.getEntries()));
+      observer.observe({ type: 'longtask', buffered: true });
       const times: number[] = [];
       const start = await frame();
       const max = el.scrollHeight - el.clientHeight;
@@ -359,24 +365,34 @@ test('the proxy bay UI: filters, keyboard, detail tabs, live rows, pause, clear,
         times.push(now - last);
       }
       el.scrollTop = el.scrollHeight;
-      return times;
+      await frame();
+      // A long task is reported once it ends: leave the rendering task of the last frame first.
+      await new Promise((r) => setTimeout(r));
+      entries.push(...observer.takeRecords());
+      observer.disconnect();
+      // Only tasks of the scroll: buffered entries from loading the rows do not count.
+      const longTasks = entries
+        .filter((e) => e.startTime >= start)
+        .map((e) => ({ at: Math.round(e.startTime - start), duration: e.duration }));
+      return { frames: times, longTasks };
     });
     await expect(table.getByText('registry.npmjs.org/p4999')).toBeInViewport();
     const p95Of = (times: number[]) =>
       times.toSorted((a, b) => a - b)[Math.floor(times.length * 0.95)]!;
     const p95 = p95Of(frames);
     const idleP95 = p95Of(idle);
-    // Relative to the runner's own refresh rate: 25 ms at 60 Hz, 1.5 frames on slower displays.
-    const budget = Math.max(25, 1.5 * idleP95);
+    const longTaskMax = Math.max(0, ...longTasks.map((t) => t.duration));
     await testInfo.attach('frame-times.json', {
-      body: JSON.stringify({ p95, budget, frames, idleP95, idle }),
+      body: JSON.stringify({ p95, frames, idleP95, idle, longTasks }),
       contentType: 'application/json',
     });
     console.log(
-      `proxy table scroll: ${frames.length} frames, p95 ${p95.toFixed(1)} ms; idle ${idle.length} frames, p95 ${idleP95.toFixed(1)} ms; budget ${budget.toFixed(1)} ms`,
+      `proxy table scroll: ${frames.length} frames, p95 ${p95.toFixed(1)} ms; idle ${idle.length} frames, p95 ${idleP95.toFixed(1)} ms; long tasks ${longTasks.length}, max ${longTaskMax.toFixed(1)} ms`,
     );
     expect(frames.length).toBeGreaterThan(30);
-    expect(p95, 'p95 frame time while scrolling 5 000 rows').toBeLessThan(budget);
+    // Frame times follow the runner's cadence (60 or 30 Hz, even within one run), so they are
+    // only recorded; the main thread must not block for more than 50 ms (a long task) while scrolling.
+    expect(longTasks, 'long tasks while scrolling 5 000 rows (ms)').toEqual([]);
 
     // Review finding 4: at the row limit a new flow replaces the oldest; Follow still shows it.
     await page.getByRole('button', { name: 'Folgen' }).click();
