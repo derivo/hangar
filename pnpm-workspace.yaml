@@ -9,10 +9,11 @@ onlyBuiltDependencies:
   - lefthook
   - node-pty
 
-# Dependabot GHSA-g3hv-75wg-m249: minimatch 7–11.0.0 (only build tools pull it in).
+# Dependabot GHSA-g3hv-75wg-m249 (minimatch 7–11.0.0) and GHSA-cf2h-pxjq-68xw
+# (11.0.0–11.0.6): only build tools pull it in. Pinned to the first fixed release.
 # Dependabot alerts 2–8: hono < 4.13.16 and @hono/node-server < 2.1.6, pulled in by
 # @modelcontextprotocol/sdk. Pinned to the first fixed releases, not the days-old latest.
 overrides:
-  minimatch@>=7.0.0 <11.0.1: ^11.0.1
+  minimatch@>=7.0.0 <11.0.7: 11.0.7
   hono@<4.13.16: 4.13.16
   '@hono/node-server@<2.1.6': 2.1.6
