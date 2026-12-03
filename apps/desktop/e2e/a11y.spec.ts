@@ -253,6 +253,7 @@ test('the agent bay reflows at 200 % zoom without hiding content', async () => {
     for (const name of [
       'Projekt hinzufügen',
       'Umgebungsvariablen',
+      'Kopfbereich einklappen',
       'Session schließen',
       'Neue Session in zoom',
     ]) {
@@ -265,6 +266,13 @@ test('the agent bay reflows at 200 % zoom without hiding content', async () => {
       return scrollWidth - clientWidth;
     });
     expect(overflow, 'horizontal overflow in CSS px').toBeLessThanOrEqual(0);
+    // Collapsed, the first row with description and window controls stays whole.
+    await bay.getByRole('button', { name: 'Kopfbereich einklappen' }).click();
+    for (const name of ['Kopfbereich ausklappen', 'Session schließen']) {
+      await expect(bay.getByRole('button', { name }), name).toBeInViewport();
+    }
+    await expect(bay.getByRole('textbox', { name: 'Beschreibung' })).toBeInViewport();
+    await bay.getByRole('button', { name: 'Kopfbereich ausklappen' }).click();
     // The context menu of a session stays inside the window; its last entry is reachable.
     await bay.locator('.tree-session').first().click({ button: 'right' });
     const size = await bay.evaluate(() => ({ width: innerWidth, height: innerHeight }));

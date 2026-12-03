@@ -1,4 +1,12 @@
-import { useEffect, useId, useRef, useState, type CSSProperties, type ReactNode } from 'react';
+import {
+  useEffect,
+  useId,
+  useRef,
+  useState,
+  useSyncExternalStore,
+  type CSSProperties,
+  type ReactNode,
+} from 'react';
 import { PORT_BLOCK, TAB_COLORS, type SessionView, type TabColor } from '../main/types';
 import type { AgentsApi } from './api';
 import { formatEnv, parseEnv } from './env-text';
@@ -29,6 +37,25 @@ interface Props {
   request?: PaneRequest;
   /** The request is done: it must not run again when the pane shows anew. */
   onRequestDone?(): void;
+}
+
+// One collapsed state for every pane, kept in the bay's storage like the project bar; the
+// `storage` event carries a change to the other windows of the bay.
+const HEADER_COLLAPSED = 'headerCollapsed';
+const headerListeners = new Set<() => void>();
+function subscribeHeader(listener: () => void) {
+  headerListeners.add(listener);
+  window.addEventListener('storage', listener);
+  return () => {
+    headerListeners.delete(listener);
+    window.removeEventListener('storage', listener);
+  };
+}
+const headerCollapsed = () => localStorage.getItem(HEADER_COLLAPSED) === '1';
+function toggleHeader() {
+  if (headerCollapsed()) localStorage.removeItem(HEADER_COLLAPSED);
+  else localStorage.setItem(HEADER_COLLAPSED, '1');
+  headerListeners.forEach((listener) => listener());
 }
 
 export function SessionPane(props: Props) {
@@ -90,6 +117,8 @@ export function SessionPane(props: Props) {
   const envId = useId();
   const jobId = useId();
   const colorId = useId();
+  const detailsId = useId();
+  const collapsed = useSyncExternalStore(subscribeHeader, headerCollapsed);
 
   const saveDescription = () => {
     if (draft !== null && draft.trim() !== session.description) {
@@ -131,6 +160,17 @@ export function SessionPane(props: Props) {
             onKeyDown={(e) => e.key === 'Enter' && e.currentTarget.blur()}
           />
           <span className="window-controls">
+            <button
+              type="button"
+              className="icon-button"
+              aria-expanded={!collapsed}
+              aria-controls={detailsId}
+              aria-label={collapsed ? t.expandHeader : t.collapseHeader}
+              title={collapsed ? t.expandHeader : t.collapseHeader}
+              onClick={toggleHeader}
+            >
+              {collapsed ? '▾' : '▴'}
+            </button>
             {props.windowAction}
             <button
               type="button"
@@ -147,84 +187,86 @@ export function SessionPane(props: Props) {
             </button>
           </span>
         </div>
-        <div className="pane-row">
-          <button
-            type="button"
-            className="button"
-            aria-expanded={envOpen}
-            onClick={() => {
-              setEnvText(formatEnv(session.env));
-              setEnvOpen(!envOpen);
-            }}
-          >
-            {t.envVars}
-          </button>
-          <button
-            type="button"
-            className="button"
-            aria-expanded={jobOpen}
-            onClick={() => {
-              setCommand('');
-              setSchedule('');
-              setJobAdded(false);
-              setJobOpen(!jobOpen);
-            }}
-          >
-            {t.scheduleJob}
-          </button>
-          {props.fieldActions}
-        </div>
-        <div className="pane-row">
-          <ul className="telemetry" aria-label={t.sessionData}>
-            <li className="readout">
-              <span>{t.project}</span>
-              <b>{projectName}</b>
-            </li>
-            <li className="readout">
-              <span>{t.branch}</span>
-              <b>{branchOf(session)}</b>
-            </li>
-            <li className="readout">
-              <span>{t.ports}</span>
-              <b>
-                {session.portBase}–{session.portBase + PORT_BLOCK - 1}
-              </b>
-            </li>
-          </ul>
-          <label className="copy-toggle">
-            <input
-              type="checkbox"
-              checked={copyOnSelect}
-              onChange={(e) =>
-                void run(() => api.update(session.id, { copyOnSelect: e.target.checked }))
-              }
-            />
-            {t.copyOnSelect}
-          </label>
-          <span className="tab-color">
-            <label htmlFor={colorId}>{t.tabColor}</label>
-            <select
-              id={colorId}
+        <div id={detailsId} className="pane-details" hidden={collapsed}>
+          <div className="pane-row">
+            <button
+              type="button"
               className="button"
-              value={session.color ?? ''}
-              onChange={(e) =>
-                void run(() =>
-                  api.update(session.id, { color: (e.target.value || null) as TabColor | null }),
-                )
-              }
+              aria-expanded={envOpen}
+              onClick={() => {
+                setEnvText(formatEnv(session.env));
+                setEnvOpen(!envOpen);
+              }}
             >
-              <option value="">{t.colors.none}</option>
-              {TAB_COLORS.map((color) => (
-                <option key={color} value={color}>
-                  {t.colors[color]}
-                </option>
-              ))}
-            </select>
-          </span>
-          <span className={`pane-status chamfer status-${session.status}`}>
-            <span className="light" aria-hidden="true" />
-            {t.status[session.status]}
-          </span>
+              {t.envVars}
+            </button>
+            <button
+              type="button"
+              className="button"
+              aria-expanded={jobOpen}
+              onClick={() => {
+                setCommand('');
+                setSchedule('');
+                setJobAdded(false);
+                setJobOpen(!jobOpen);
+              }}
+            >
+              {t.scheduleJob}
+            </button>
+            {props.fieldActions}
+          </div>
+          <div className="pane-row">
+            <ul className="telemetry" aria-label={t.sessionData}>
+              <li className="readout">
+                <span>{t.project}</span>
+                <b>{projectName}</b>
+              </li>
+              <li className="readout">
+                <span>{t.branch}</span>
+                <b>{branchOf(session)}</b>
+              </li>
+              <li className="readout">
+                <span>{t.ports}</span>
+                <b>
+                  {session.portBase}–{session.portBase + PORT_BLOCK - 1}
+                </b>
+              </li>
+            </ul>
+            <label className="copy-toggle">
+              <input
+                type="checkbox"
+                checked={copyOnSelect}
+                onChange={(e) =>
+                  void run(() => api.update(session.id, { copyOnSelect: e.target.checked }))
+                }
+              />
+              {t.copyOnSelect}
+            </label>
+            <span className="tab-color">
+              <label htmlFor={colorId}>{t.tabColor}</label>
+              <select
+                id={colorId}
+                className="button"
+                value={session.color ?? ''}
+                onChange={(e) =>
+                  void run(() =>
+                    api.update(session.id, { color: (e.target.value || null) as TabColor | null }),
+                  )
+                }
+              >
+                <option value="">{t.colors.none}</option>
+                {TAB_COLORS.map((color) => (
+                  <option key={color} value={color}>
+                    {t.colors[color]}
+                  </option>
+                ))}
+              </select>
+            </span>
+            <span className={`pane-status chamfer status-${session.status}`}>
+              <span className="light" aria-hidden="true" />
+              {t.status[session.status]}
+            </span>
+          </div>
         </div>
       </header>
       {envOpen && (
