@@ -1,5 +1,5 @@
 import { spawn, type ChildProcess } from 'node:child_process';
-import { mkdirSync, mkdtempSync, readFileSync, realpathSync } from 'node:fs';
+import { mkdtempSync, readFileSync, realpathSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import {
@@ -102,13 +102,10 @@ test('pairs with a server and works with its agent bay as if it ran here (ADR 00
     const form = bay.getByRole('form', { name: 'Projekt hinzufügen' });
     const path = form.getByRole('textbox', { name: 'Pfad auf Testserver' });
     await expect(path).toBeFocused();
-    const plain = join(dirname(repo), 'plain');
-    mkdirSync(plain);
     const outside = mkdtempSync(join(tmpdir(), 'hangar-e2e-outside-'));
     for (const [value, message, submit] of [
       ['', 'Pfad eingeben', 'click'],
       [outside, `Ordner außerhalb der erlaubten Wurzeln (--root): ${outside}`, 'click'],
-      [plain, `Kein Git-Repository: ${realpathSync(plain)}`, 'click'],
       [
         join(dirname(repo), 'nope'),
         `Ordner nicht gefunden: ${join(dirname(repo), 'nope')}`,

@@ -59,6 +59,8 @@ const de = {
   orphans: 'Verwaiste Branches',
   orphansHint: 'Branches geschlossener Sessions. Löschen entfernt den Branch samt seiner Commits.',
   noOrphans: 'Keine verwaisten Branches.',
+  noGitHint:
+    'Kein Git-Repository: Sessions laufen im Ordner, Worktrees, Änderungen und Branches gibt es hier nicht.',
   deleteBranch: 'Löschen',
   deleteBranchNamed: (branch: string) => `Branch ${branch} löschen`,
   confirmDeleteBranch: (branch: string, ahead: number) =>
@@ -86,7 +88,7 @@ const de = {
   save: 'Speichern',
 
   // Main area
-  hintNoProject: 'Füge mit „+“ neben „Projekte“ ein Git-Repository hinzu.',
+  hintNoProject: 'Füge mit „+“ neben „Projekte“ einen Projektordner hinzu.',
   hintSelect: 'Wähle links eine Session oder starte eine mit „+“ neben einem Projekt.',
   dismiss: 'Meldung schließen',
   addField: 'Feld hinzufügen',
@@ -223,6 +225,8 @@ const en: typeof de = {
   orphans: 'Orphaned branches',
   orphansHint: 'Branches of closed sessions. Deleting removes the branch with its commits.',
   noOrphans: 'No orphaned branches.',
+  noGitHint:
+    'Not a Git repository: sessions run in the folder; there are no worktrees, changes or branches here.',
   deleteBranch: 'Delete',
   deleteBranchNamed: (branch) => `Delete branch ${branch}`,
   confirmDeleteBranch: (branch, ahead) =>
@@ -249,7 +253,7 @@ const en: typeof de = {
     'One per line, KEY=value. New sessions start with these values; a session’s own values take precedence. Existing sessions stay unchanged.',
   save: 'Save',
 
-  hintNoProject: 'Add a Git repository with “+” next to “Projects”.',
+  hintNoProject: 'Add a project folder with “+” next to “Projects”.',
   hintSelect: 'Select a session on the left or start one with “+” next to a project.',
   dismiss: 'Dismiss message',
   addField: 'Add field',

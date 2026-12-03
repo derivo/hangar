@@ -688,8 +688,7 @@ after a cold start`: a stored watched session restores with proxy variables
 - **Path form, part 11a**: On a server, the agent bay asks for a path instead of the
   folder dialog (`window.hangar.server`). `e2e/server.spec.ts`
   against the real server, one wrong value each: empty → "Enter a path", outside
-  `--root` → "Folder outside the allowed roots (--root): …", not a
-  repository → "Not a Git repository: …", by Enter a missing folder →
+  `--root` → "Folder outside the allowed roots (--root): …", by Enter a missing folder →
   "Folder not found: …"; field keeps the value and is `aria-invalid`; last
   the valid path. axe light/dark with error message without findings. In addition
   `bays/agents/src/ui/App.test.tsx` (focus, Escape, Cancel, Enter). Open: The
@@ -787,6 +786,14 @@ after a cold start`: a stored watched session restores with proxy variables
   1728 × 1080, the third after zoom 0.5; a field at minimum size holds according to
   `stty size` 60 × 16. `a11y.spec.ts` axe light and dark 0 findings. Review:
   `docs/reviews/2026-10-30-bay-settings.md`.
+- **Projects without Git** (ADR 0051): a folder outside any repository is added
+  as its real path with `git: false`; sessions only in the folder, no worktree,
+  handover, `info/exclude` or Git state. `git.test.ts`, `sessions.test.ts`
+  (real path, duplicate, "Not a folder", worktree refused, no details),
+  `ProjectPane.test.tsx` (hint instead of Git columns and orphans). E2E
+  `m3-agents.spec.ts`: plain folder via the folder dialog, session, `pwd -P`
+  shows the real path, overview hint, axe light and dark 0 findings. Review:
+  `docs/reviews/2026-12-03-agents-non-git-projects.md`.
 - **Bridge, part 10c** (ADR 0019): `ssh` arguments, address check (also against
   options like `-oProxyCommand=…` as host) and tunnel setup backed by
   `packages/bridge/src/tunnel.test.ts`; pairing and restart over the tunnel with
@@ -871,7 +878,7 @@ session shell, black-orange UI, shortcuts, multiple clicks, server
 in operation, workspaces in the UI, handovers, manifest permissions,
 `.bay` packages, installing and rolling back, status "waiting on background",
 agent bay in the local server, board bay, sort the sidebar, documentation in
-English. Open from 0012: the
+English, projects without Git. Open from 0012: the
 index on GitHub Releases (phase 21). Concepts:
 [concept-relay.md](concept-relay.md), [concept-registry.md](concept-registry.md),
 [concept-server.md](concept-server.md); Codex review of the concepts in

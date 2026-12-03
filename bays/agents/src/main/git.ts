@@ -2,7 +2,6 @@ import { execFile } from 'node:child_process';
 import { appendFileSync, existsSync, mkdirSync, readFileSync } from 'node:fs';
 import { dirname, isAbsolute, join, resolve } from 'node:path';
 import { promisify } from 'node:util';
-import { t } from './messages';
 
 const exec = promisify(execFile);
 
@@ -27,12 +26,19 @@ async function git(cwd: string, ...args: string[]): Promise<string> {
   }
 }
 
-/** Top-level folder of the repository containing `path` (git prints `C:/…` on Windows). */
-export async function repoRoot(path: string): Promise<string> {
+/**
+ * Top-level folder of the repository containing `path` (git prints `C:/…` on Windows);
+ * undefined if `path` lies in no repository (or git cannot run). A git error below a `.git`
+ * (dubious ownership, broken gitdir) is thrown: git's messages depend on the locale.
+ */
+export async function repoRoot(path: string): Promise<string | undefined> {
   try {
     return resolve(await git(path, 'rev-parse', '--show-toplevel'));
   } catch (e) {
-    throw new Error(t.notARepository(path), { cause: e });
+    for (let dir = resolve(path); ; dir = dirname(dir)) {
+      if (existsSync(join(dir, '.git'))) throw e;
+      if (dirname(dir) === dir) return undefined;
+    }
   }
 }
 

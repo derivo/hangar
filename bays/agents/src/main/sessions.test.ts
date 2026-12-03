@@ -79,13 +79,36 @@ describe('projects', () => {
     expect(deps.emit).toHaveBeenCalledWith('state', { projects: [project], sessions: [] });
   });
 
-  it('rejects duplicates and folders that are not repositories', async () => {
+  it('rejects duplicates and paths that are no folder', async () => {
     const manager = new SessionManager(deps);
     await manager.addProject(repo);
     await expect(manager.addProject(repo)).rejects.toThrow('Projekt ist bereits hinzugefügt');
-    await expect(manager.addProject(mkdtempSync(join(tmpdir(), 'x-')))).rejects.toThrow(
-      'Kein Git-Repository',
+    const missing = join(tmpdir(), 'hangar-missing-folder');
+    await expect(manager.addProject(missing)).rejects.toThrow(`Kein Ordner: ${missing}`);
+    await expect(manager.addProject(join(repo, 'README.md'))).rejects.toThrow('Kein Ordner');
+  });
+
+  it('adds a folder without Git as its real path, with plain sessions only', async () => {
+    const plain = mkdtempSync(join(tmpdir(), 'hangar-plain-'));
+    mkdirSync(join(plain, 'sub'));
+    const manager = new SessionManager(deps);
+    // A link or `..` leads to the same real folder: added once.
+    const project = await manager.addProject(join(plain, 'sub', '..'));
+    expect(project).toMatchObject({ path: realpathSync(plain), git: false });
+    await expect(manager.addProject(plain)).rejects.toThrow('Projekt ist bereits hinzugefügt');
+
+    const session = await manager.createSession(project.id, {}, 'project');
+    expect(session).toMatchObject({ worktreePath: realpathSync(plain), branch: '' });
+    expect(deps.spawn.all.at(-1)!.options.cwd).toBe(realpathSync(plain));
+    // No Git: no worktree, no `info/exclude`, nothing to show and no branch to delete.
+    await expect(manager.createSession(project.id)).rejects.toThrow(
+      'Project has no Git repository',
     );
+    expect(await manager.projectDetails(project.id)).toEqual({ worktrees: [], orphans: [] });
+    await expect(manager.deleteBranch(project.id, 'hangar/x')).rejects.toThrow();
+    expect(existsSync(join(plain, '.git'))).toBe(false);
+    await manager.closeSession(session.id);
+    expect(existsSync(plain)).toBe(true);
   });
 
   it('rejects a duplicate whose stored path is spelled differently (C:/… before repoRoot resolved)', async () => {

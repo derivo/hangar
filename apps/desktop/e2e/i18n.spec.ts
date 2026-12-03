@@ -24,7 +24,7 @@ test('in English, shell and agent bay show English texts without WCAG violations
     const bay = await bayPage(app, 'agents/dist/ui');
     await expect(bay.locator('html')).toHaveAttribute('lang', 'en');
     await expect(shell.locator('html')).toHaveAttribute('lang', 'en');
-    await expect(bay.getByText('Add a Git repository with “+” next to “Projects”.')).toBeVisible();
+    await expect(bay.getByText('Add a project folder with “+” next to “Projects”.')).toBeVisible();
 
     await mockFolderPicker(app, repo);
     await bay.getByRole('button', { name: 'Add project' }).click();

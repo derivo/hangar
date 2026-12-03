@@ -66,6 +66,7 @@ export function ProjectPane({ project, sessions, api, run, ...props }: Props) {
     void load();
   }, [load, sessionKey]);
 
+  const hasGit = project.git !== false;
   const watching = project.watchTraffic === true;
   const blocked = !watching && props.proxyBlock !== undefined;
   const git = (id: string) => details?.worktrees.find((w) => w.sessionId === id);
@@ -119,11 +120,12 @@ export function ProjectPane({ project, sessions, api, run, ...props }: Props) {
             {t.newSession}
           </button>
         </div>
+        {!hasGit && <p className="muted">{t.noGitHint}</p>}
         {sessions.length === 0 ? (
           <p className="muted">{t.noSessions}</p>
         ) : (
           <>
-            <p className="muted">{t.gitHint}</p>
+            {hasGit && <p className="muted">{t.gitHint}</p>}
             <div className="table-scroll">
               <table className="project-sessions" aria-labelledby="project-sessions">
                 <thead>
@@ -132,8 +134,8 @@ export function ProjectPane({ project, sessions, api, run, ...props }: Props) {
                     <th scope="col">{t.session}</th>
                     <th scope="col">{t.branch}</th>
                     <th scope="col">{t.ports}</th>
-                    <th scope="col">{t.changes}</th>
-                    <th scope="col">{t.newCommits}</th>
+                    {hasGit && <th scope="col">{t.changes}</th>}
+                    {hasGit && <th scope="col">{t.newCommits}</th>}
                     <td />
                   </tr>
                 </thead>
@@ -166,8 +168,8 @@ export function ProjectPane({ project, sessions, api, run, ...props }: Props) {
                         <td className="mono">
                           {s.portBase}–{s.portBase + PORT_BLOCK - 1}
                         </td>
-                        <td>{show(git(s.id)?.changes, t.files)}</td>
-                        <td>{show(git(s.id)?.ahead, t.count)}</td>
+                        {hasGit && <td>{show(git(s.id)?.changes, t.files)}</td>}
+                        {hasGit && <td>{show(git(s.id)?.ahead, t.count)}</td>}
                         <td className="row-actions">
                           <button
                             type="button"
@@ -213,38 +215,40 @@ export function ProjectPane({ project, sessions, api, run, ...props }: Props) {
         )}
       </div>
 
-      <div className="project-section">
-        <h2 id="project-orphans">{t.orphans}</h2>
-        <p className="muted">{t.orphansHint}</p>
-        {details && details.orphans.length === 0 && <p className="muted">{t.noOrphans}</p>}
-        {details && details.orphans.length > 0 && (
-          <ul className="orphans" aria-labelledby="project-orphans">
-            {details.orphans.map((o) => (
-              <li key={o.branch}>
-                <code>{o.branch}</code>
-                <span className="muted">
-                  {t.newCommits}: {t.count(o.ahead)}
-                </span>
-                <button
-                  type="button"
-                  className="button"
-                  aria-label={t.deleteBranchNamed(o.branch)}
-                  onClick={() => {
-                    if (window.confirm(t.confirmDeleteBranch(o.branch, o.ahead))) {
-                      void run(async () => {
-                        await api.deleteBranch(project.id, o.branch);
-                        await load();
-                      }, `branch:${o.branch}`);
-                    }
-                  }}
-                >
-                  {t.deleteBranch}
-                </button>
-              </li>
-            ))}
-          </ul>
-        )}
-      </div>
+      {hasGit && (
+        <div className="project-section">
+          <h2 id="project-orphans">{t.orphans}</h2>
+          <p className="muted">{t.orphansHint}</p>
+          {details && details.orphans.length === 0 && <p className="muted">{t.noOrphans}</p>}
+          {details && details.orphans.length > 0 && (
+            <ul className="orphans" aria-labelledby="project-orphans">
+              {details.orphans.map((o) => (
+                <li key={o.branch}>
+                  <code>{o.branch}</code>
+                  <span className="muted">
+                    {t.newCommits}: {t.count(o.ahead)}
+                  </span>
+                  <button
+                    type="button"
+                    className="button"
+                    aria-label={t.deleteBranchNamed(o.branch)}
+                    onClick={() => {
+                      if (window.confirm(t.confirmDeleteBranch(o.branch, o.ahead))) {
+                        void run(async () => {
+                          await api.deleteBranch(project.id, o.branch);
+                          await load();
+                        }, `branch:${o.branch}`);
+                      }
+                    }}
+                  >
+                    {t.deleteBranch}
+                  </button>
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
+      )}
 
       <div className="project-section">
         <label className="share-toggle">

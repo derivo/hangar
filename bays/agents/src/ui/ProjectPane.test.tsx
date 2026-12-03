@@ -38,7 +38,7 @@ function renderPane(
     onMoveDown?: () => void;
     onMoveSession?: (id: string, index: number) => void;
     proxyBlock?: string;
-    project?: typeof project & { watchTraffic?: boolean };
+    project?: typeof project & { watchTraffic?: boolean; git?: false };
   } = {},
 ) {
   const api = {
@@ -172,6 +172,32 @@ describe('ProjectPane', () => {
     await userEvent.click(within(row).getByRole('button', { name: 'abcdef12' }));
     expect(props.onOpenSession).toHaveBeenCalledWith('abcdef1234');
     expect(within(row).getByText('Projektordner')).toBeVisible();
+  });
+
+  it('shows no git state and no branches for a folder without Git', async () => {
+    renderPane([session({ id: 'abcdef1234', branch: '', place: 'project' })], {
+      project: { ...project, git: false },
+    });
+    expect(
+      screen.getByText(
+        'Kein Git-Repository: Sessions laufen im Ordner, Worktrees, Änderungen und Branches gibt es hier nicht.',
+      ),
+    ).toBeVisible();
+    const table = screen.getByRole('table', { name: 'Sessions' });
+    expect(within(table).queryByRole('columnheader', { name: 'Änderungen' })).toBeNull();
+    expect(within(table).queryByRole('columnheader', { name: 'Neue Commits' })).toBeNull();
+    expect(screen.queryByRole('heading', { name: 'Verwaiste Branches' })).toBeNull();
+    expect(within(table).getByText('Projektordner')).toBeVisible();
+  });
+
+  it('explains a folder without Git also before its first session (Codex review)', () => {
+    renderPane([], { project: { ...project, git: false } });
+    expect(screen.getByText('Noch keine Session.')).toBeVisible();
+    expect(
+      screen.getByText(
+        'Kein Git-Repository: Sessions laufen im Ordner, Worktrees, Änderungen und Branches gibt es hier nicht.',
+      ),
+    ).toBeVisible();
   });
 
   it('opens, creates and closes sessions; removes the project', async () => {

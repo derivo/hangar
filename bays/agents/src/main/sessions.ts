@@ -1,7 +1,8 @@
 import { sharedState, type SharedState } from './share';
 import { agentOf, parseProcesses, type AgentKind } from './agents';
 import { randomUUID } from 'node:crypto';
-import { existsSync, readFileSync, rmSync } from 'node:fs';
+import { existsSync, readFileSync, rmSync, statSync } from 'node:fs';
+import { realpath } from 'node:fs/promises';
 import { basename, join, resolve } from 'node:path';
 import type { AgentAccess } from '@hangar/sdk';
 import { AGENT_CONFIG_FILES, writeAgentConfig } from './agent-config';
@@ -230,12 +231,21 @@ export class SessionManager {
   // --- projects -------------------------------------------------------------
 
   async addProject(path: string): Promise<Project> {
-    const root = await repoRoot(path);
+    const folder = await realpath(path).catch(() => undefined);
+    if (!folder || !statSync(folder).isDirectory()) throw new Error(t.notAFolder(path));
+    // A folder in no repository is a project of its own, without Git (ADR 0051).
+    const top = await repoRoot(path);
+    const root = top ?? folder;
     // Stored paths may predate repoRoot's resolve (C:/… on Windows).
     if (this.state.projects.some((p) => resolve(p.path) === root)) {
       throw new Error(t.projectExists(root));
     }
-    const project = { id: randomUUID(), name: basename(root), path: root };
+    const project: Project = {
+      id: randomUUID(),
+      name: basename(root),
+      path: root,
+      ...(top === undefined && { git: false as const }),
+    };
     this.state.projects.push(project);
     this.changed();
     return project;
@@ -299,6 +309,7 @@ export class SessionManager {
   /** Git state of the project's worktrees and its orphaned `hangar/*` branches. */
   async projectDetails(id: string): Promise<ProjectDetails> {
     const project = this.project(id);
+    if (project.git === false) return { worktrees: [], orphans: [] };
     const sessions = this.state.sessions.filter((s) => s.projectId === id);
     const worktrees = await Promise.all(
       sessions.map(async (s) => ({
@@ -322,6 +333,7 @@ export class SessionManager {
   }
 
   private async orphans(project: Project): Promise<OrphanBranch[]> {
+    if (project.git === false) return [];
     const used = new Set(this.state.sessions.map((s) => s.branch));
     const branches = (await hangarBranches(project.path)).filter((b) => !used.has(b));
     return Promise.all(
@@ -368,13 +380,15 @@ export class SessionManager {
     const id = randomUUID();
     const short = id.slice(0, 8);
     const inProject = place === 'project';
+    // Worktrees (and so handovers) need Git; the UI only creates sessions in the folder.
+    if (!inProject && project.git === false) throw new Error('Project has no Git repository');
     const worktreePath = inProject
       ? project.path
       : join(this.deps.dataDir, 'worktrees', `${project.name}-${short}`);
     const branch = inProject ? '' : `hangar/${short}`;
     if (!inProject) await addWorktree(project.path, worktreePath, branch, from?.startPoint);
     try {
-      await addExcludes(worktreePath, AGENT_CONFIG_FILES);
+      if (project.git !== false) await addExcludes(worktreePath, AGENT_CONFIG_FILES);
       const portBase = await this.deps.allocatePort(
         new Set(this.state.sessions.map((s) => s.portBase)),
       );
