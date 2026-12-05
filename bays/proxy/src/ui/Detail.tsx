@@ -74,6 +74,7 @@ export function Detail({
   const [missing, setMissing] = useState(false);
   const [tab, setTab] = useState<Tab>('overview');
   const [copied, setCopied] = useState<string>();
+  const [passed, setPassed] = useState<string>();
   const tabs = useRef<(HTMLButtonElement | null)[]>([]);
   const handled = useRef(opened);
 
@@ -148,8 +149,32 @@ export function Detail({
             </button>
             <span role="status" className="muted">
               {copied === id && t.copied}
+              {passed === id && t.passed}
             </span>
           </div>
+          {shown.method === 'CONNECT' && shown.state === 'failed' && (
+            <div className="detail-head">
+              <button
+                className="btn"
+                type="button"
+                aria-describedby="pass-hint"
+                onClick={() => {
+                  const at = shown.url.lastIndexOf(':');
+                  void api
+                    .passThrough({
+                      host: shown.url.slice(0, at),
+                      port: Number(shown.url.slice(at + 1)),
+                    })
+                    .then(() => setPassed(shown.id));
+                }}
+              >
+                {t.passThrough(shown.url)}
+              </button>
+              <p className="muted" id="pass-hint">
+                {t.passHint}
+              </p>
+            </div>
+          )}
           <p className="body-warning" id="body-warning">
             {t.bodyWarning}
           </p>

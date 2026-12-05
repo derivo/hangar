@@ -329,7 +329,17 @@ kind: 'sse' | 'ws-text' | 'ws-binary', encoding: 'utf8' | 'base64', data }[]`;
   entries that close it. Codex without a trusted CA also opened a direct
   connection from its own process; whether it then reached the API directly
   was not checked. CA renewal and engine outage produce exactly that state,
-  so their tests watch for direct connections.
+  so step 6 watched for direct connections (2026-12-03, codex-cli 0.160.1,
+  `codex exec` with the session variables, `lsof -i -a -p <process tree>`
+  every 100 ms, 75 s): with the proxy port refusing connections (outage) and
+  with a running proxy whose CA the client does not trust (a shell after a
+  renewal), the `codex` process held one established direct TLS connection to
+  an address of `chatgpt.com` for about 0.5 s; its model request failed
+  ("Connection refused" or TLS, then "Reconnecting… waiting for network") and
+  no answer came. Its MCP server (`node`) connected directly to the npm
+  registry, as in step 0. Through a working proxy the `codex` process made no
+  direct connection. What the short direct connection carried was not
+  readable (TLS); it is a possible unwatched request.
 - An agent with released `flow.get` reads bodies of everything its shell
   sent, also of programs it did not start itself in that shell.
 - Captured bodies can contain secrets the redaction misses. They stay in

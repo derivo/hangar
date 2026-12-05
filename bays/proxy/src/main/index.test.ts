@@ -1,4 +1,5 @@
 import type { Engine, EngineStatus } from './engine';
+import { execFileSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, readFileSync, statSync, utimesSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
@@ -11,6 +12,7 @@ import { Ca } from './ca';
 import {
   createProxyBay,
   freePort,
+  ignorePattern,
   installAddon,
   type ProxyBayOptions,
   type ProxyEnv,
@@ -779,5 +781,369 @@ describe('flows (ADR 0049, step 4)', () => {
     request('late', ports.s1);
     // Its earlier flows stay with the session.
     expect(await list({}, session('s1'))).toMatchObject({ flows: [{ id: 'a1' }] });
+  });
+
+  it('exports the given or all stored flows as HAR 1.2, redacted as stored, with the bodies warning', async () => {
+    const { invoke, emit, ports } = await watched();
+    emit({
+      type: 'flow.response',
+      id: 'a1',
+      status: 201,
+      headers: [
+        ['content-type', 'application/json'],
+        ['set-cookie', '•••• (12 chars)'],
+      ],
+      body: Buffer.from('{"ok":true}').toString('base64'),
+      truncated: false,
+      encoding: null,
+    });
+    emit({ type: 'flow.done', id: 'a1', bytesUp: 7, bytesDown: 11 });
+    emit({
+      type: 'flow.request',
+      id: 'ws',
+      port: ports.s1,
+      time: T0 / 1000 + 1,
+      method: 'GET',
+      url: 'https://example.com/socket?api_key=••••%20(8%20chars)&x=1',
+      headers: [],
+      body: null,
+      truncated: false,
+      encoding: null,
+    });
+    emit({
+      type: 'ws.message',
+      id: 'ws',
+      direction: 'up',
+      kind: 'text',
+      data: Buffer.from('hi').toString('base64'),
+      truncated: false,
+    });
+    emit({
+      type: 'ws.message',
+      id: 'ws',
+      direction: 'down',
+      kind: 'binary',
+      data: Buffer.from([0xff, 0]).toString('base64'),
+      truncated: false,
+    });
+    emit({
+      type: 'tls.failed',
+      port: ports.s1,
+      host: 'pinned.invalid',
+      hostPort: 8443,
+      error: 'certificate unknown',
+    });
+
+    type Har = {
+      log: {
+        version: string;
+        creator: { name: string; version: string };
+        comment: string;
+        entries: Record<string, unknown>[];
+      };
+    };
+    const all = (await invoke('export', {})) as Har;
+    expect(all.log).toMatchObject({
+      version: '1.2',
+      creator: { name: 'Hangar', version: '0.1.0' },
+    });
+    expect(all.log.comment).toMatch(/Bodies are not redacted and may contain secrets/);
+    expect(all.log.entries).toHaveLength(5); // a1, b1, l1, ws, the failed CONNECT
+    const one = (await invoke('export', { ids: ['a1', 'nope', 'pause-1'] })) as Har;
+    expect(one.log.entries).toEqual([
+      {
+        startedDateTime: '2026-12-01T10:00:00.000Z',
+        time: 0,
+        request: {
+          method: 'POST',
+          url: 'https://example.com/a1',
+          httpVersion: '',
+          cookies: [],
+          headers: [
+            { name: 'authorization', value: '•••• (20 chars)' },
+            { name: 'accept', value: '*/*' },
+          ],
+          queryString: [],
+          postData: { mimeType: '', text: '{"q":1}' },
+          headersSize: -1,
+          bodySize: 7,
+        },
+        response: {
+          status: 201,
+          statusText: '',
+          httpVersion: '',
+          cookies: [],
+          headers: [
+            { name: 'content-type', value: 'application/json' },
+            { name: 'set-cookie', value: '•••• (12 chars)' },
+          ],
+          content: { size: 11, mimeType: 'application/json', text: '{"ok":true}' },
+          redirectURL: '',
+          headersSize: -1,
+          bodySize: 11,
+        },
+        cache: {},
+        timings: { send: 0, wait: 0, receive: 0 },
+        _hangar: {
+          session: 'dev.hangar.agents/s1',
+          class: 'other',
+          state: 'done',
+          error: null,
+          truncated: { up: false, down: false },
+        },
+      },
+    ]);
+    const [ws] = ((await invoke('export', { ids: ['ws'] })) as Har).log.entries as {
+      request: { queryString: unknown };
+      response: { status: number };
+      _webSocketMessages: unknown;
+    }[];
+    // The query string as stored: the token stays redacted.
+    expect(ws!.request.queryString).toEqual([
+      { name: 'api_key', value: '•••• (8 chars)' },
+      { name: 'x', value: '1' },
+    ]);
+    expect(ws!.response.status).toBe(0);
+    expect(ws!._webSocketMessages).toEqual([
+      { type: 'send', time: T0 / 1000, opcode: 1, data: 'hi' },
+      { type: 'receive', time: T0 / 1000, opcode: 2, data: '/wA=' },
+    ]);
+    const tls = all.log.entries.find(
+      (e) => (e.request as { method: string }).method === 'CONNECT',
+    ) as { request: { url: string }; _hangar: { state: string; error: string } };
+    expect(tls.request.url).toBe('https://pinned.invalid:8443');
+    // IPv6 in brackets, so the URL parses (review 2026-12-03).
+    emit({ type: 'tls.failed', port: ports.s1, host: '2001:db8::1', hostPort: 8443, error: null });
+    const urls = ((await invoke('export', {})) as Har).log.entries.map(
+      (e) => (e.request as { url: string }).url,
+    );
+    expect(urls).toContain('https://[2001:db8::1]:8443');
+    expect(tls._hangar).toMatchObject({ state: 'failed', error: 'certificate unknown' });
+    // Binary bodies as base64; SSE events as the response text.
+    emit({
+      type: 'flow.request',
+      id: 'bin',
+      port: ports.s1,
+      time: T0 / 1000 + 2,
+      method: 'POST',
+      url: 'https://example.com/sse',
+      headers: [],
+      body: Buffer.from([0xff]).toString('base64'),
+      truncated: true,
+      encoding: null,
+    });
+    emit({
+      type: 'flow.response',
+      id: 'bin',
+      status: 200,
+      headers: [['content-type', 'text/event-stream']],
+      body: null,
+      truncated: false,
+      encoding: null,
+    });
+    emit({
+      type: 'stream.chunk',
+      id: 'bin',
+      direction: 'down',
+      data: Buffer.from('data: a\n\ndata: b\n\n').toString('base64'),
+    });
+    const [bin] = ((await invoke('export', { ids: ['bin'] })) as Har).log.entries as {
+      request: { postData: unknown };
+      response: { content: unknown };
+      _hangar: { truncated: unknown };
+    }[];
+    expect(bin!.request.postData).toEqual({ mimeType: '', text: '/w==', comment: 'base64' });
+    expect(bin!.response.content).toEqual({
+      size: 18,
+      mimeType: 'text/event-stream',
+      text: 'data: a\n\ndata: b\n\n',
+    });
+    expect(bin!._hangar.truncated).toEqual({ up: true, down: false });
+    // Only the UI exports: agents have no such function.
+    expect(invoke).toBeDefined();
+  });
+
+  it('passes a host through from the next connection: escaped, anchored, kept in a list', async () => {
+    const { invoke, engine, ctx, bay, dataDir } = await watched();
+    await invoke('passThrough', { host: 'pinned.invalid', port: 8443 });
+    const pattern = '^pinned\\.invalid:8443$';
+    expect(engine.ignore).toHaveBeenLastCalledWith([pattern]);
+    const re = new RegExp(pattern, 'i');
+    expect(re.test('pinned.invalid:8443')).toBe(true);
+    expect(re.test('PINNED.invalid:8443')).toBe(true);
+    expect(re.test('xpinned.invalid:8443')).toBe(false);
+    expect(re.test('pinned.invalid:443')).toBe(false);
+    expect(re.test('pinnedxinvalid:8443')).toBe(false);
+    expect(re.test('pinned.invalid:84430')).toBe(false);
+    // Once only; the list is in the state and survives a restart of the bay.
+    await invoke('passThrough', { host: 'pinned.invalid', port: 8443 });
+    await invoke('passThrough', { host: '::1', port: 9 });
+    expect(engine.ignore).toHaveBeenLastCalledWith([pattern, '^::1:9$']);
+    expect(await invoke('state')).toMatchObject({ passThrough: ['pinned.invalid:8443', '::1:9'] });
+    expect(ctx.ui.send).toHaveBeenCalledWith(
+      'state',
+      expect.objectContaining({ passThrough: ['pinned.invalid:8443', '::1:9'] }),
+    );
+    await bay.deactivate?.();
+    const again = setup();
+    const fresh = fakeContext(dataDir);
+    await again.bay.activate(fresh.ctx);
+    expect(again.engine.ignore).toHaveBeenCalledWith([pattern, '^::1:9$']);
+    // Removed again.
+    await fresh.invoke('passThrough', { host: '::1', port: 9, remove: true });
+    expect(again.engine.ignore).toHaveBeenLastCalledWith([pattern]);
+    // Host and port come from traffic: anything else than a host name or address is refused.
+    for (const bad of [
+      { host: 'a b', port: 1 },
+      { host: '', port: 1 },
+      { host: 'x.y', port: 0 },
+      { host: 'x.y', port: 65_536 },
+      { host: 'x.y', port: 1.5 },
+      { host: '.*', port: 1 },
+      { host: 1, port: 1 },
+    ])
+      await expect(fresh.invoke('passThrough', bad)).rejects.toThrow('Invalid host or port');
+  });
+
+  it('matches pass-through patterns as mitmproxy does (Python re.search, IGNORECASE)', () => {
+    const python = process.platform === 'win32' ? 'python' : 'python3';
+    const script =
+      'import re,sys,json; p=sys.argv[1]; print(json.dumps([bool(re.search(p,h,re.IGNORECASE)) for h in sys.argv[2:]]))';
+    const hosts = [
+      'pinned.invalid:8443',
+      'Pinned.Invalid:8443',
+      'xpinned.invalid:8443',
+      'pinned.invalid:443',
+      'pinnedxinvalid:8443',
+      'pinned.invalid:84430',
+    ];
+    const out = execFileSync(
+      python,
+      ['-c', script, ignorePattern('pinned.invalid:8443'), ...hosts],
+      {
+        encoding: 'utf8',
+      },
+    );
+    expect(JSON.parse(out)).toEqual([true, true, false, false, false, false]);
+    const v6 = execFileSync(python, ['-c', script, ignorePattern('[::1]:9'), '[::1]:9', '::1:9'], {
+      encoding: 'utf8',
+    });
+    expect(JSON.parse(v6)).toEqual([true, false]);
+  });
+
+  it('renews the CA in the order of ADR 0049 and names running sessions that must restart', async () => {
+    const s = await watched();
+    const { invoke, engine, ctx } = s;
+    const before = await proxyEnv(ctx, { sessionId: 's1' });
+    const oldBundle = readFileSync(before.bundle);
+    expect(before.bundle).toMatch(/[/\\]bundles[/\\]1[/\\]/);
+    const confdir = join(s.dataDir, 'ca');
+    // The restart is held: mitmdump writes the new CA when it starts.
+    let release!: () => void;
+    engine.restart.mockImplementationOnce(
+      () =>
+        new Promise<void>((resolve) => {
+          release = () => {
+            writeFileSync(join(confdir, 'mitmproxy-ca-cert.pem'), CA.replace('HANGAR', 'NEW'));
+            resolve();
+          };
+        }),
+    );
+    const renewal = invoke('renewCa');
+    await vi.waitFor(() => expect(engine.restart).toHaveBeenCalled());
+    // During the swap proxy.env answers nothing.
+    let answered = false;
+    const during = proxyEnv(ctx, { sessionId: 's2' }).then((a) => ((answered = true), a));
+    await new Promise((r) => setTimeout(r, 20));
+    expect(answered).toBe(false);
+    release();
+    await renewal;
+    const after = await during;
+    expect(after.bundle).toMatch(/[/\\]bundles[/\\]2[/\\]/);
+    expect(readFileSync(after.bundle, 'utf8')).toContain('NEW');
+    expect(after.caFile).toMatch(/[/\\]bundles[/\\]2[/\\]/);
+    // The old bundle file is unchanged.
+    expect(readFileSync(before.bundle).equals(oldBundle)).toBe(true);
+    // Sessions whose running shell has the old generation are named; s2 asked again.
+    type St = { projects: { sessions: { key: string; staleCa: boolean }[] }[] };
+    const stale = async () =>
+      Object.fromEntries(
+        ((await invoke('state')) as St).projects
+          .flatMap((p) => p.sessions)
+          .map((x) => [x.key, x.staleCa]),
+      );
+    expect(await stale()).toEqual({
+      'dev.hangar.agents/s1': true,
+      'dev.hangar.agents/s2': false,
+      'local-server:dev.hangar.agents/s1': true,
+    });
+    // A restarted shell asks again and trusts the new CA.
+    const restarted = await proxyEnv(ctx, { sessionId: 's1' });
+    expect(restarted.env.HTTPS_PROXY).toBe(before.env.HTTPS_PROXY);
+    expect(restarted.bundle).toMatch(/[/\\]bundles[/\\]2[/\\]/);
+    expect((await stale())['dev.hangar.agents/s1']).toBe(false);
+  });
+
+  it('does not bind again for a session that ended while its answer waited for a renewal (review 2026-12-03)', async () => {
+    const s = await watched();
+    const { invoke, engine, ctx } = s;
+    const confdir = join(s.dataDir, 'ca');
+    // A rebind of s1 is held, so its proxy.env is past the gate when the renewal starts.
+    let rebound!: () => void;
+    engine.listen.mockImplementationOnce(() => new Promise<void>((r) => (rebound = r)));
+    const answer = proxyEnv(ctx, { sessionId: 's1' });
+    await vi.waitFor(() => expect(rebound).toBeDefined());
+    engine.restart.mockImplementationOnce(async () => {
+      writeFileSync(join(confdir, 'mitmproxy-ca-cert.pem'), CA);
+    });
+    const renewal = invoke('renewCa');
+    ended(ctx)({ bayId: 'dev.hangar.agents', sessionId: 's1' });
+    rebound();
+    await renewal;
+    await expect(answer).rejects.toThrow('Session ended');
+    await vi.waitFor(() => expect(engine.unlisten).toHaveBeenCalledWith(s.ports.s1));
+    // No new port for the ended session.
+    expect(new Set(engine.listen.mock.calls.map(([p]) => p))).toEqual(
+      new Set([s.ports.s1, s.ports.s2, s.ports.local]),
+    );
+  });
+
+  it('does not bind for a session that ended while its call waited for a renewal (second pass)', async () => {
+    const s = await watched();
+    const { invoke, engine, ctx } = s;
+    let release!: () => void;
+    engine.restart.mockImplementationOnce(
+      () =>
+        new Promise<void>((resolve) => {
+          release = () => {
+            writeFileSync(join(s.dataDir, 'ca', 'mitmproxy-ca-cert.pem'), CA);
+            resolve();
+          };
+        }),
+    );
+    const renewal = invoke('renewCa');
+    await vi.waitFor(() => expect(release).toBeDefined());
+    const answer = proxyEnv(ctx, { sessionId: 's1' });
+    ended(ctx)({ bayId: 'dev.hangar.agents', sessionId: 's1' });
+    release();
+    await renewal;
+    await expect(answer).rejects.toThrow('Session ended');
+    await vi.waitFor(() => expect(engine.unlisten).toHaveBeenCalledWith(s.ports.s1));
+    expect(new Set(engine.listen.mock.calls.map(([p]) => p))).toEqual(
+      new Set([s.ports.s1, s.ports.s2, s.ports.local]),
+    );
+  });
+
+  it('renews a CA of a stopped engine without starting it, and once at a time', async () => {
+    const { bay, ctx, engine, invoke, dataDir } = setup();
+    await bay.activate(ctx);
+    await Promise.all([invoke('renewCa'), invoke('renewCa')]);
+    expect(engine.restart).not.toHaveBeenCalled();
+    expect(new Ca(dataDir).generation).toBe(2);
+    // No CA folder yet (never started): nothing to remove.
+    const fresh = setup({ ca: (dir) => new Ca(dir, () => ROOTS) });
+    await fresh.bay.activate(fresh.ctx);
+    await fresh.invoke('renewCa');
+    expect(new Ca(fresh.dataDir).generation).toBe(2);
   });
 });
