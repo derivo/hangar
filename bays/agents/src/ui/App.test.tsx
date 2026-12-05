@@ -44,7 +44,7 @@ function setup(
   const api = {
     state: vi.fn(async () => initial),
     addProject: vi.fn(async () => {
-      throw new Error("Error invoking remote method 'bay:invoke': Error: Kein Git-Repository: /x");
+      throw new Error("Error invoking remote method 'bay:invoke': Error: Kein Ordner: /x");
     }),
     removeProject: vi.fn(async () => {}),
     moveProject: vi.fn(async () => {}),
@@ -150,7 +150,7 @@ describe('agents App', () => {
   it('points to the button that exists: add a project first, then start a session', async () => {
     setup({ projects: [], sessions: [] });
     expect(
-      await screen.findByText('Füge mit „+“ neben „Projekte“ ein Git-Repository hinzu.'),
+      await screen.findByText('Füge mit „+“ neben „Projekte“ einen Projektordner hinzu.'),
     ).toBeVisible();
   });
 
@@ -180,7 +180,7 @@ describe('agents App', () => {
   it('shows main-process errors without the IPC prefix and dismisses them', async () => {
     setup();
     await userEvent.click(await screen.findByRole('button', { name: 'Projekt hinzufügen' }));
-    expect(screen.getByRole('alert')).toHaveTextContent('Kein Git-Repository: /x');
+    expect(screen.getByRole('alert')).toHaveTextContent('Kein Ordner: /x');
     await userEvent.click(screen.getByRole('button', { name: 'Meldung schließen' }));
     expect(screen.queryByRole('alert')).toBeNull();
   });
@@ -538,11 +538,7 @@ describe('agents App', () => {
 
     it.each([
       ['outside the allowed roots', '/etc', 'Folder outside the allowed roots (--root): /etc'],
-      [
-        'not a Git repository',
-        '/home/test/projects/plain',
-        'Kein Git-Repository: /home/test/projects/plain',
-      ],
+      ['not a folder', '/home/test/projects/file', 'Kein Ordner: /home/test/projects/file'],
       ['not found', '/home/test/projects/nope', 'Folder not found: /home/test/projects/nope'],
     ])('shows what the server says for a path %s and keeps it', async (_case, value, message) => {
       const { api, form, path } = await open();

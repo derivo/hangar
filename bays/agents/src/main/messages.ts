@@ -10,7 +10,7 @@ const de = {
   backedUpAs: (file: string) => `Gesichert als ${file}`,
   shellFailed: (reason: string) => `Shell konnte nicht starten: ${reason}`,
   projectExists: (path: string) => `Projekt ist bereits hinzugefügt: ${path}`,
-  notARepository: (path: string) => `Kein Git-Repository: ${path}`,
+  notAFolder: (path: string) => `Kein Ordner: ${path}`,
   noFreePort: 'Kein freier Port für die Session gefunden',
   shuttingDown: 'Agent-Bay wird beendet',
   symlink: (path: string) =>
@@ -45,7 +45,7 @@ const en: typeof de = {
   backedUpAs: (file) => `Backed up as ${file}`,
   shellFailed: (reason) => `Shell could not start: ${reason}`,
   projectExists: (path) => `Project is already added: ${path}`,
-  notARepository: (path) => `Not a Git repository: ${path}`,
+  notAFolder: (path) => `Not a folder: ${path}`,
   noFreePort: 'No free port found for the session',
   shuttingDown: 'Agent bay is shutting down',
   symlink: (path) => `${path} is a symbolic link; Hangar does not write into it.`,

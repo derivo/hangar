@@ -1,4 +1,11 @@
-import { existsSync, mkdtempSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  realpathSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
@@ -26,9 +33,17 @@ describe('git', () => {
     expect(await repoRoot(repo)).toBe(repo);
   });
 
-  it('rejects folders that are not a git repository', async () => {
+  it('has no repository root for a folder outside any repository', async () => {
     const dir = realpathSync(mkdtempSync(join(tmpdir(), 'hangar-nogit-')));
-    await expect(repoRoot(dir)).rejects.toThrow('Kein Git-Repository');
+    expect(await repoRoot(dir)).toBeUndefined();
+  });
+
+  it('passes on a git error inside a repository instead of taking it for a plain folder (Codex review)', async () => {
+    // A `.git` git cannot read (as with "dubious ownership"): the folder is not plain.
+    const dir = realpathSync(mkdtempSync(join(tmpdir(), 'hangar-badgit-')));
+    writeFileSync(join(dir, '.git'), 'gitdir: /nonexistent/hangar\n');
+    mkdirSync(join(dir, 'sub'));
+    await expect(repoRoot(join(dir, 'sub'))).rejects.toThrow(/^fatal:/);
   });
 
   it('creates a worktree on a new branch and removes it again', async () => {

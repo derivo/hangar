@@ -39,7 +39,7 @@ Parallel Code.
 | Hangar     | The desktop app that loads and connects bays                                        |
 | Bay        | Independent application in Hangar with a unique ID                                  |
 | Bay ID     | Reverse domain name, for example dev.hangar.agents; unique                          |
-| Project    | A Git repository that was added as a folder in the agent bay                        |
+| Project    | A folder added in the agent bay: its Git repository root, or the folder without Git |
 | Session    | A shell in its own worktree of a project, with a UUID                               |
 | Bus        | Central message bus in the main process through which bays offer and call functions |
 | MCP server | Local server that provides all bay functions for agents                             |

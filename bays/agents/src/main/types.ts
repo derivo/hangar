@@ -10,8 +10,10 @@ export type EnvValue = string | { secret: string };
 export interface Project {
   id: string;
   name: string;
-  /** Repository root. */
+  /** Repository root, or the real path of a folder without Git (ADR 0051). */
   path: string;
+  /** `false`: the folder is in no Git repository, sessions run only in it; absent: Git. */
+  git?: false;
   /** Env every new session of the project starts with (its own env wins). */
   env?: Record<string, EnvValue>;
   /** Sessions shown to the other instances of the workspaces (ADR 0030); absent: not shared. */
