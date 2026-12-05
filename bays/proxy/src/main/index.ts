@@ -196,6 +196,11 @@ function parseArgs(args: unknown): { sessionId: string; inherited: Record<string
   return { sessionId, inherited: inherited as Record<string, string> };
 }
 
+/** Diagnostics of answers and CA renewals, only with `HANGAR_DEBUG` set (the E2E tests set it). */
+const debug = (message: string) => {
+  if (process.env.HANGAR_DEBUG) console.warn(`[proxy] ${message}`);
+};
+
 export function createProxyBay(
   makeEngine = (ctx: BayContext, ca: Ca): Engine =>
     new MitmEngine({
@@ -379,6 +384,7 @@ export function createProxyBay(
           // Nothing is answered while the CA is renewed (ADR 0049, "Trust"); one that started
           // before the renewal is built again.
           const end = ends.get(key);
+          debug(`proxy.env ${key}: asked${renewing ? ', waiting for the CA renewal' : ''}`);
           for (;;) {
             while (renewing) await renewing.catch(() => {});
             // Ended while it waited: binding now would leave a port that nobody unbinds.
@@ -386,11 +392,16 @@ export function createProxyBay(
             const generation = ca.generation;
             try {
               const answer = await answerEnv(key, sessionId, inherited);
-              if (renewing || ca.generation !== generation) continue;
+              if (renewing || ca.generation !== generation) {
+                debug(`proxy.env ${key}: CA renewed meanwhile, building again`);
+                continue;
+              }
               generations.set(key, generation);
+              debug(`proxy.env ${key}: answered (CA generation ${generation})`);
               return answer;
             } catch (e) {
               if (renewing || ca.generation !== generation) continue;
+              debug(`proxy.env ${key}: failed: ${(e as Error).message}`);
               throw e;
             }
           }
@@ -568,11 +579,18 @@ export function createProxyBay(
         // with its listeners (mitmdump writes the new CA), then answers again.
         renewing ??= (async () => {
           ca.renew();
+          debug(`renewCa: CA generation ${ca.generation}, engine ${current.status().state}`);
           if (current.status().state !== 'stopped') await current.restart();
-        })().finally(() => {
-          renewing = undefined;
-          ctx.ui.send('state', state());
-        });
+        })()
+          .catch((e: Error) => {
+            debug(`renewCa: failed: ${e.message}`);
+            throw e;
+          })
+          .finally(() => {
+            debug(`renewCa: done, engine ${current.status().state}`);
+            renewing = undefined;
+            ctx.ui.send('state', state());
+          });
         return renewing;
       });
       ctx.settings.onChange(({ key }) => {

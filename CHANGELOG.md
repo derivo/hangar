@@ -21,7 +21,7 @@ All notable changes to this project. Format based on
 
 ### Fixed
 
-- Keys typed into an agent session while its shell starts are no longer lost: a watched session waits for `proxy.env`, a session with passwords for `secret.resolve`, and input of that wait (up to 65 536 characters, `PENDING_INPUT_LIMIT`; input beyond is dropped) reaches the shell in order once it starts. If the start fails (`Shell not started`), a restart supersedes it or Hangar shuts down, the waiting input is dropped.
+- Keys typed into an agent session while its shell starts are no longer lost: a watched session waits for `proxy.env`, a session with passwords for `secret.resolve`, and input of that wait (up to 65 536 characters, `PENDING_INPUT_LIMIT`; input beyond is dropped) reaches the shell in order once the shell first prints (at the latest after 0.5 s, `HELD_INPUT_MS`): a Ctrl+C written into the brand-new shell could kill it before it set up its signal handling. If the start fails (`Shell not started`), a restart supersedes it or Hangar shuts down, the waiting input is dropped.
 
 ## [0.9.3] - 2026-11-30
 

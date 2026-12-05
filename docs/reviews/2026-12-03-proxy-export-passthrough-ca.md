@@ -28,3 +28,38 @@ confirmed and fixed test-first:
 | 4   | P2   | Fix 1 checked the end only on a retry: a call that waits for a renewal at its first pass and whose session ends meanwhile still binds a port nobody unbinds | The end is checked after every wait, also the first. `index.test.ts` "does not bind for a session that ended while its call waited for a renewal (second pass)" |
 
 No third pass: fix 4 removes a condition and is covered by its test.
+
+## CI failure after merging main (2026-12-05)
+
+After merging `main` (#64–#67), `proxy-ca.spec.ts` failed 3 of 3 attempts on one CI macOS job
+(run 47515536417) and passed on the parallel job of the same commit. Stuck at the "restarted
+shell" step: the session stayed without a shell. Reproduced locally under CPU load (8 × `yes`):
+1 of 10 runs failed.
+
+Diagnostics added: `HANGAR_DEBUG` logs shell starts in the agent bay and `proxy.env` answers and
+CA renewals in the proxy bay; the E2E fixture `mainLog` keeps the main process output of a
+failed attempt as `main-process.log`. The next local failure showed `proxy.env` answering with
+the new CA generation in 64 ms and the new shell exiting (code 0) 13 ms after the spawn.
+
+Cause: #65 writes keys typed while a watched shell waits for `proxy.env` into the pty at the
+spawn. The test types Ctrl+C and a command meanwhile; a `\x03` written before `/bin/sh` set up
+its signal handling sends SIGINT to the fresh process. Checked with node-pty alone under load:
+early `\x03ls` killed 1 of 100 shells (`exitCode 0, signal 2`), plain input 0 of 100. Before the
+merge such input was dropped, so this branch did not hit it.
+
+Fix (test-first, `sessions.test.ts` "holds the keys until the new shell first prints …",
+"gives the held keys to a shell silent for 500 ms …", "drops the held keys when the new shell
+ends before it printed"): the held keys go in once the shell first prints, at the latest after
+`HELD_INPUT_MS` (500 ms); input meanwhile queues behind them; a shell ending first drops them.
+
+The assertion `proxy-ca.spec.ts:185` (the "restart to trust" hint disappears) is kept: the hint
+also disappears while a restarted shell waits (`watchActive` needs a running shell), but `:185`
+runs only after `:183` fetched through the new shell, so there it means the new CA was answered.
+
+Codex (`-s read-only`) on this diff:
+
+| #   | Sev. | Finding                                                                       | Change                                                                                                     |
+| --- | ---- | ----------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------- |
+| 5   | P2   | `main-process.log` misses output written before `_electron.launch()` resolves | Accepted as a limit (no process handle earlier; the diagnostics needed come after the start), code comment |
+
+No other findings (input order, restart/stop/timer races, unwatched path, secrets in the logs).
