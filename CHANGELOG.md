@@ -9,6 +9,7 @@ All notable changes to this project. Format based on
 ### Security
 
 - Dependabot alert 10 (GHSA-cf2h-pxjq-68xw, quadratic compile time for long wildcard patterns): `minimatch` 11.0.5 is now 11.0.7 via the override in `pnpm-workspace.yaml` (only build tools pull it in).
+- Dependabot alerts 12, 13, 14 and 23: `cross-spawn` 7.0.6 is now 7.1.0 (GHSA-ghv9-86vm-4v8m, command injection on Windows; via eslint, electron-builder and the MCP SDK), `minimatch` 11.0.7 is now 11.0.8 (GHSA-c859-jr93-m5j4), `tar` 7.5.22 is now 7.5.24 (GHSA-ph3c-p786-j4rp; via node-gyp and electron-builder), all through overrides in `pnpm-workspace.yaml`; `ws` is now `^8.23.0` in relay, relay server and server (GHSA-37g9-w4hg-h9qr, memory exhaustion through unbounded pong responses). The 18 remaining `tar` alerts need tar 8: node-gyp pipes into `tar.extract()` as a Node stream, which tar 8 removed, and neither node-gyp (latest 13.1.0) nor electron-builder declares tar 8 yet (details: `docs/reviews/2026-12-05-deps-security.md`).
 
 ### Added
 

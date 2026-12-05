@@ -9,11 +9,21 @@ onlyBuiltDependencies:
   - lefthook
   - node-pty
 
-# Dependabot GHSA-g3hv-75wg-m249 (minimatch 7–11.0.0) and GHSA-cf2h-pxjq-68xw
-# (11.0.0–11.0.6): only build tools pull it in. Pinned to the first fixed release.
+# Dependabot GHSA-g3hv-75wg-m249 (minimatch 7–11.0.0), GHSA-cf2h-pxjq-68xw
+# (11.0.0–11.0.6) and GHSA-c859-jr93-m5j4 (7.4.0–11.0.7): only build tools pull it
+# in. Pinned to the first fixed release.
 # Dependabot alerts 2–8: hono < 4.13.16 and @hono/node-server < 2.1.6, pulled in by
 # @modelcontextprotocol/sdk. Pinned to the first fixed releases, not the days-old latest.
+# Dependabot GHSA-ghv9-86vm-4v8m: cross-spawn 7.0.x via eslint, electron-builder and
+# @modelcontextprotocol/sdk; all declare ^7.0, so 7.1.0 is in range.
+# Dependabot GHSA-ph3c-p786-j4rp: tar < 7.5.24 via node-gyp and app-builder-lib.
+# The other tar alerts need tar 8, which removed Node streams; node-gyp (^7.5.4)
+# pipes into tar.extract() in lib/install.js, and no node-gyp or app-builder-lib
+# release declares tar 8 yet. They stay open until the consumers move.
+# Review: docs/reviews/2026-12-05-deps-security.md.
 overrides:
-  minimatch@>=7.0.0 <11.0.7: 11.0.7
+  minimatch@>=7.0.0 <11.0.8: 11.0.8
+  cross-spawn@>=7.0.0 <7.1.0: 7.1.0
+  tar@>=7.0.0 <7.5.24: 7.5.24
   hono@<4.13.16: 4.13.16
   '@hono/node-server@<2.1.6': 2.1.6

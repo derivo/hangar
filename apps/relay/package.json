@@ -19,6 +19,6 @@
     "@hangar/relay": "workspace:*",
     "@types/ws": "^8.18.2",
     "vite": "^8.3.5",
-    "ws": "^8.22.0"
+    "ws": "^8.23.0"
   }
 }

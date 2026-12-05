@@ -10,7 +10,7 @@
   "dependencies": {
     "@hangar/bus": "workspace:*",
     "@noble/ciphers": "2.4.0",
-    "ws": "^8.22.0"
+    "ws": "^8.23.0"
   },
   "devDependencies": {
     "@types/ws": "^8.18.2"
