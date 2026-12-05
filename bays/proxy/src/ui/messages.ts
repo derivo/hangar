@@ -74,7 +74,8 @@ const de = {
   noMatch: 'Keine Anfrage passt zum Filter.',
   detail: 'Details der Anfrage',
   noSelection: 'Eine Anfrage auswählen, um ihre Details zu sehen.',
-  bodyWarning: 'Header sind geschwärzt. Bodies können Secrets enthalten – auch beim Kopieren.',
+  bodyWarning:
+    'Header sind geschwärzt. Bodies können Secrets enthalten – auch beim Kopieren und Exportieren.',
   copyCurl: 'Als curl kopieren (Header geschwärzt)',
   copied: 'Kopiert',
   view: 'Ansicht',
@@ -106,6 +107,25 @@ const de = {
   down: 'empfangen',
   redacted: 'geschwärzt',
   unknownFlow: 'Diese Anfrage ist nicht mehr gespeichert.',
+  exportHar: 'Als HAR exportieren',
+  exportWarning:
+    'Header, Cookies, Query-Parameter und Zugangsdaten in Adressen mit Token, Secret, Key oder Auth sind geschwärzt. Bodies sind nicht geschwärzt und können Secrets enthalten.',
+  exportWhich: 'Welche Anfragen',
+  exportShown: (n: number) => `Gezeigte Anfragen (${n})`,
+  exportSelected: 'Ausgewählte Anfrage',
+  exportSave: 'HAR speichern',
+  cancel: 'Abbrechen',
+  renewCa: 'CA erneuern',
+  renewTitle: 'Proxy-CA erneuern',
+  renewText:
+    'Hangar erzeugt eine neue CA und startet die Proxy-Engine neu. Shells, die danach starten, vertrauen der neuen CA; laufende beobachtete Shells vertrauen ihr nicht, bis sie neu starten – ihre Anfragen über den Proxy scheitern bis dahin an TLS.',
+  staleCa: 'neu starten, um der neuen CA zu vertrauen',
+  passThrough: (host: string) => `Host durchreichen: ${host}`,
+  passHint:
+    'Verbindungen zu diesem Host und Port laufen ab der nächsten Verbindung ohne Mitlesen durch, etwa bei Certificate Pinning; sie erscheinen als Tunnel.',
+  passed: 'Durchgereicht ab der nächsten Verbindung.',
+  passedHosts: 'Durchgereichte Hosts',
+  unpass: 'Nicht mehr durchreichen',
 };
 
 const en: typeof de = {
@@ -178,7 +198,7 @@ const en: typeof de = {
   noMatch: 'No request matches the filter.',
   detail: 'Request details',
   noSelection: 'Select a request to see its details.',
-  bodyWarning: 'Headers are redacted. Bodies may contain secrets – also when copied.',
+  bodyWarning: 'Headers are redacted. Bodies may contain secrets – also when copied or exported.',
   copyCurl: 'Copy as curl (headers redacted)',
   copied: 'Copied',
   view: 'View',
@@ -210,6 +230,25 @@ const en: typeof de = {
   down: 'received',
   redacted: 'redacted',
   unknownFlow: 'This request is no longer stored.',
+  exportHar: 'Export HAR',
+  exportWarning:
+    'Headers, cookies, query parameters and credentials in URLs matching token, secret, key or auth are redacted. Bodies are not redacted and may contain secrets.',
+  exportWhich: 'Which requests',
+  exportShown: (n) => `Shown requests (${n})`,
+  exportSelected: 'Selected request',
+  exportSave: 'Save HAR',
+  cancel: 'Cancel',
+  renewCa: 'Renew CA',
+  renewTitle: 'Renew the proxy CA',
+  renewText:
+    'Hangar creates a new CA and restarts the proxy engine. Shells started afterwards trust the new CA; running watched shells do not trust it until they restart – their requests through the proxy fail TLS until then.',
+  staleCa: 'restart to trust the new CA',
+  passThrough: (host) => `Pass through this host: ${host}`,
+  passHint:
+    'Connections to this host and port pass through unread from the next connection, for example with certificate pinning; they show as tunnels.',
+  passed: 'Passed through from the next connection.',
+  passedHosts: 'Passed-through hosts',
+  unpass: 'Stop passing through',
 };
 
 export let t = de;

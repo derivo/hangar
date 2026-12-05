@@ -366,7 +366,9 @@ export class Ca {
    * start. The caller blocks `proxy.env` and restarts the engine (ADR 0049, "Trust").
    */
   renew(): number {
-    for (const name of readdirSync(this.confdir)) rmSync(join(this.confdir, name));
+    // No folder: mitmdump never started, so there is no CA to remove.
+    if (existsSync(this.confdir))
+      for (const name of readdirSync(this.confdir)) rmSync(join(this.confdir, name));
     const next = this.generation + 1;
     writeFileSync(this.generationFile, String(next));
     return next;
