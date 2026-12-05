@@ -15,6 +15,7 @@ import { beforeEach, describe, expect, it, vi, type Mock } from 'vitest';
 import {
   restoreMarker,
   restoreSuffix,
+  HELD_INPUT_MS,
   PENDING_INPUT_LIMIT,
   SCROLLBACK_LIMIT,
   SessionManager,
@@ -799,8 +800,46 @@ describe('sessions', () => {
       manager.input(session.id, ' b"\r');
       answers[0]!(answer);
       await vi.waitFor(() => expect(deps.spawn.all).toHaveLength(1));
+      deps.spawn.all[0]!.emitData('$ ');
       manager.input(session.id, 'x');
       expect(deps.spawn.all[0]!.written).toEqual(['echo "a b"\r', 'x']);
+    });
+
+    it('holds the keys until the new shell first prints: an early Ctrl+C would kill it', async () => {
+      const { manager, session, answers } = await waiting();
+      manager.input(session.id, '\x03ls\r');
+      answers[0]!(answer);
+      await vi.waitFor(() => expect(deps.spawn.all).toHaveLength(1));
+      const pty = deps.spawn.all[0]!;
+      manager.input(session.id, 'x'); // after the spawn, still behind the held keys
+      expect(pty.written).toEqual([]);
+      pty.emitData('$ ');
+      manager.input(session.id, 'y');
+      expect(pty.written).toEqual(['\x03ls\rx', 'y']);
+    });
+
+    it(`gives the held keys to a shell silent for ${HELD_INPUT_MS} ms (empty prompt)`, async () => {
+      const { manager, session, answers } = await waiting();
+      manager.input(session.id, 'ls\r');
+      answers[0]!(answer);
+      await vi.waitFor(() => expect(deps.spawn.all).toHaveLength(1));
+      expect(deps.spawn.all[0]!.written).toEqual([]);
+      await vi.waitFor(() => expect(deps.spawn.all[0]!.written).toEqual(['ls\r']), {
+        timeout: HELD_INPUT_MS + 1000,
+      });
+      deps.spawn.all[0]!.emitData('$ ');
+      expect(deps.spawn.all[0]!.written).toEqual(['ls\r']);
+    });
+
+    it('drops the held keys when the new shell ends before it printed', async () => {
+      const { manager, session, answers } = await waiting();
+      manager.input(session.id, 'ls\r');
+      answers[0]!(answer);
+      await vi.waitFor(() => expect(deps.spawn.all).toHaveLength(1));
+      deps.spawn.all[0]!.emitExit(1);
+      const live = (manager as unknown as { live: Map<string, { pending?: string }> }).live;
+      expect(live.get(session.id)!.pending).toBeUndefined();
+      expect(deps.spawn.all[0]!.written).toEqual([]);
     });
 
     it('delivers keys typed while passwords are resolved (unwatched)', async () => {
@@ -812,6 +851,7 @@ describe('sessions', () => {
       manager.input(session.id, 'ls\r');
       resolve({ A: 'v' });
       await vi.waitFor(() => expect(deps.spawn.all).toHaveLength(1));
+      deps.spawn.all[0]!.emitData('$ ');
       expect(deps.spawn.all[0]!.written).toEqual(['ls\r']);
     });
 
@@ -824,6 +864,7 @@ describe('sessions', () => {
       deps.proxyEnv = vi.fn(async () => answer);
       manager.restart(session.id);
       await vi.waitFor(() => expect(deps.spawn.all).toHaveLength(1));
+      deps.spawn.all[0]!.emitData('$ ');
       expect(deps.spawn.all[0]!.written).toEqual([]);
     });
 
@@ -836,6 +877,7 @@ describe('sessions', () => {
       answers[0]!(answer);
       answers[1]!(answer);
       await vi.waitFor(() => expect(deps.spawn.all).toHaveLength(1));
+      deps.spawn.all[0]!.emitData('$ ');
       expect(deps.spawn.all[0]!.written).toEqual(['new\r']);
     });
 
@@ -858,6 +900,7 @@ describe('sessions', () => {
       manager.input(session.id, 'd');
       answers[0]!(answer);
       await vi.waitFor(() => expect(deps.spawn.all).toHaveLength(1));
+      deps.spawn.all[0]!.emitData('$ ');
       expect(deps.spawn.all[0]!.written).toEqual([`${'a'.repeat(PENDING_INPUT_LIMIT - 1)}d`]);
     });
   });

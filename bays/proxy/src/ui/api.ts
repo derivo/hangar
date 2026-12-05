@@ -18,6 +18,10 @@ export function proxyApi(hangar: HangarUiApi) {
     get: (id: string) => hangar.invoke<FlowDetail>('flow.get', id),
     clear: (scope: { project?: string; session?: string }) => hangar.invoke<void>('clear', scope),
     pause: (on: boolean) => hangar.invoke<void>('pause', on),
+    export: (ids: string[]) => hangar.invoke<unknown>('export', { ids }),
+    passThrough: (args: { host: string; port: number; remove?: boolean }) =>
+      hangar.invoke<void>('passThrough', args),
+    renewCa: () => hangar.invoke<void>('renewCa'),
     onState: (l: (s: ProxyState) => void) => hangar.on('state', (p) => l(p as ProxyState)),
     onStatus: (l: (s: EngineStatus) => void) => hangar.on('status', (p) => l(p as EngineStatus)),
     onFlows: (l: (rows: FlowRow[]) => void) => hangar.on('flow', (p) => l(p as FlowRow[])),

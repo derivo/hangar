@@ -10,6 +10,7 @@ import {
 } from 'react';
 import { isMarker, type FlowRow, type ProxyApi, type Row } from './api';
 import { Detail } from './Detail';
+import { Dialog } from './Dialog';
 import { bytes, clock, duration, hostPath } from './format';
 import { t } from './messages';
 import type { ProxyState, SessionState } from '../main/index';
@@ -52,6 +53,18 @@ function readCollapsed(): string[] {
   }
 }
 
+/** Hands `data` to the browser as a `.har` download; Electron asks where to save it. */
+function download(data: unknown) {
+  const url = URL.createObjectURL(
+    new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' }),
+  );
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = `hangar-proxy-${new Date().toISOString().replace(/[:.]/g, '-')}.har`;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(url), 60_000);
+}
+
 /** Adds new rows and replaces changed ones, oldest first, at most `max`. */
 function merge(prev: Row[], batch: FlowRow[], max: number): Row[] {
   const index = new Map(prev.map((r, i) => [r.id, i]));
@@ -83,6 +96,8 @@ export function App({ api }: { api: ProxyApi }) {
   const [refresh, setRefresh] = useState(0);
   /** Enter on a row: the detail panel takes the focus once that flow is shown. */
   const [opened, setOpened] = useState<{ id: string }>();
+  const [dialog, setDialog] = useState<'export' | 'renew'>();
+  const [which, setWhich] = useState<'shown' | 'selected'>('shown');
   const selectedRef = useRef(selected);
   const maxRef = useRef(5000);
   useEffect(() => {
@@ -263,7 +278,88 @@ export function App({ api }: { api: ProxyApi }) {
         >
           {t.clear}
         </button>
+        <button
+          className="btn"
+          type="button"
+          disabled={!state}
+          onClick={() => {
+            setWhich('shown');
+            setDialog('export');
+          }}
+        >
+          {t.exportHar}
+        </button>
+        <button className="btn" type="button" disabled={!state} onClick={() => setDialog('renew')}>
+          {t.renewCa}
+        </button>
       </header>
+      {dialog === 'export' && (
+        <Dialog title={t.exportHar} onClose={() => setDialog(undefined)}>
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              const ids =
+                which === 'selected' && selected
+                  ? [selected]
+                  : visible.filter((r) => !isMarker(r)).map((r) => r.id);
+              setDialog(undefined);
+              void api.export(ids).then(download);
+            }}
+          >
+            <p className="body-warning">{t.exportWarning}</p>
+            <fieldset>
+              <legend>{t.exportWhich}</legend>
+              <label>
+                <input
+                  type="radio"
+                  name="which"
+                  checked={which === 'shown'}
+                  onChange={() => setWhich('shown')}
+                />{' '}
+                {t.exportShown(visible.filter((r) => !isMarker(r)).length)}
+              </label>
+              <label>
+                <input
+                  type="radio"
+                  name="which"
+                  checked={which === 'selected'}
+                  disabled={!selected}
+                  onChange={() => setWhich('selected')}
+                />{' '}
+                {t.exportSelected}
+              </label>
+            </fieldset>
+            <div className="actions">
+              <button className="btn" type="button" onClick={() => setDialog(undefined)}>
+                {t.cancel}
+              </button>
+              <button className="btn primary" type="submit">
+                {t.exportSave}
+              </button>
+            </div>
+          </form>
+        </Dialog>
+      )}
+      {dialog === 'renew' && (
+        <Dialog title={t.renewTitle} onClose={() => setDialog(undefined)}>
+          <p>{t.renewText}</p>
+          <div className="actions">
+            <button className="btn" type="button" onClick={() => setDialog(undefined)}>
+              {t.cancel}
+            </button>
+            <button
+              className="btn primary"
+              type="button"
+              onClick={() => {
+                setDialog(undefined);
+                void api.renewCa();
+              }}
+            >
+              {t.renewCa}
+            </button>
+          </div>
+        </Dialog>
+      )}
       {!!state?.settingErrors.length && (
         <ul className="hint">
           {state.settingErrors.map((e) => (
@@ -299,6 +395,33 @@ export function App({ api }: { api: ProxyApi }) {
               onScope={setScope}
             />
           ))}
+          {!!state?.passThrough.length && (
+            <>
+              <h2 id="passed-hosts">{t.passedHosts}</h2>
+              <ul className="passed" aria-labelledby="passed-hosts">
+                {state.passThrough.map((h) => (
+                  <li key={h}>
+                    <span>{h}</span>{' '}
+                    <button
+                      className="btn"
+                      type="button"
+                      aria-label={`${t.unpass}: ${h}`}
+                      onClick={() => {
+                        const at = h.lastIndexOf(':');
+                        void api.passThrough({
+                          host: h.slice(0, at),
+                          port: Number(h.slice(at + 1)),
+                          remove: true,
+                        });
+                      }}
+                    >
+                      {t.unpass}
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            </>
+          )}
         </nav>
         <section className="main" aria-label={t.requests}>
           <div className="filters">
@@ -430,7 +553,12 @@ function ProjectGroup({
                   <span className="sr"> ({label})</span>
                 </span>{' '}
                 <small>
-                  {[s.ended && t.ended, agent, t.counts(s.counters.requests, total(s.counters))]
+                  {[
+                    s.ended && t.ended,
+                    s.staleCa && t.staleCa,
+                    agent,
+                    t.counts(s.counters.requests, total(s.counters)),
+                  ]
                     .filter(Boolean)
                     .join(' · ')}
                 </small>

@@ -560,3 +560,78 @@ dd {
     max-height: 70vh;
   }
 }
+
+/* Step 6: the export and renewal dialogs, the passed-through hosts. */
+.dialog {
+  width: min(30rem, calc(100% - 2 * var(--hangar-space-4)));
+  max-height: calc(100% - 2 * var(--hangar-space-4));
+  padding: 0;
+  border: 1px solid var(--hangar-color-border);
+  border-radius: var(--hangar-radius);
+  background: var(--hangar-color-surface);
+  color: var(--hangar-color-text);
+}
+
+.dialog::backdrop {
+  background: var(--hangar-color-bg);
+  opacity: 0.8;
+}
+
+.dialog-body,
+.dialog form {
+  display: grid;
+  gap: var(--hangar-space-3);
+}
+
+.dialog-body {
+  padding: var(--hangar-space-4);
+}
+
+.dialog h2 {
+  margin: 0;
+  font-size: var(--hangar-font-size-lg);
+}
+
+.dialog p {
+  margin: 0;
+}
+
+.dialog .body-warning {
+  margin: 0;
+}
+
+.dialog fieldset {
+  display: grid;
+  gap: var(--hangar-space-1);
+  margin: 0;
+  border: 1px solid var(--hangar-color-border);
+  border-radius: var(--hangar-radius);
+}
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: var(--hangar-space-2);
+}
+
+.btn.primary {
+  border-color: var(--hangar-color-accent);
+  color: var(--hangar-color-accent);
+}
+
+.passed {
+  list-style: none;
+  margin: 0;
+  padding: 0 8px;
+  display: grid;
+  gap: 4px;
+  font-size: var(--hangar-font-size-sm);
+  word-break: break-all;
+}
+
+#pass-hint {
+  margin: 0;
+  flex: 1 1 16rem;
+  font-size: var(--hangar-font-size-sm);
+}
