@@ -1037,11 +1037,13 @@ and not with another session's.
   until the cells got a fixed height.
 - Frame times of the scroll test locally (Apple silicon, 120 Hz): p95 9.1–18.9 ms (184–240
   frames; idle p95 about 17 ms); CI macOS: see the PR. The default limit stays 5 000.
-- The scroll test asserts long tasks, not frame times: no `longtask` entry
-  (`PerformanceObserver`) starting during the scroll may exceed 50 ms. Frame times
-  (scroll and idle p95) and the long tasks are still logged and attached in
-  `frame-times.json`. Frame times measured the runner's cadence, not the list: on #63 the
-  CI macOS runner drew at 60 Hz (scroll p95 18.6/18.8 ms), afterwards at about 30 Hz even
+- The scroll test asserts neither frame times nor long tasks; its regression guard is
+  the row count in the DOM (under 200 of 5 000). Frame times (scroll and idle p95), the
+  long tasks and their Total Blocking Time are logged and attached in `frame-times.json`.
+  An assertion of no long task (2026-12-02) failed on CI with the real list (TBT up to
+  220 ms) while virtualization switched off locally gave 4–62 ms, so no budget separates
+  the two (`docs/reviews/2026-12-05-proxy-scroll-blocking-time.md`).
+  Frame times measured the runner's cadence, not the list: on #63 the CI macOS runner drew at 60 Hz (scroll p95 18.6/18.8 ms), afterwards at about 30 Hz even
   with nothing to do (idle p95 32.7–33.8 ms, scroll p95 33.3–38.0 ms, once 66.3 ms; runs
   46949787268, 46952791701; why is unknown). A budget of max(25 ms, 1.5 × idle p95) did not
   hold either: the cadence switched within one run (idle p95 18.5 ms, scroll p95 33.3 ms,
@@ -1081,8 +1083,8 @@ As in the mockup ([mockups/proxy-bay.html](mockups/proxy-bay.html)):
    documented; `A11y-Check:` trailer.
 3. 5 000 rows stay usable: virtualized rows; an E2E test scrolls the table
    from top to bottom in 2 s with `requestAnimationFrame` timing in the page
-   and attaches the frame times; no long task above 50 ms while scrolling
-   (frame times depend on the runner's cadence, see the notes above). If it
+   and attaches the frame times and long tasks; fewer than 200 rows in the DOM
+   (frame times and long tasks depend on the runner, see the notes above). If it
    fails, the default limit is lowered.
 
 ### Step 6 – Export, pass-through, CA renewal

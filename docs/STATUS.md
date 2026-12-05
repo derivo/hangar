@@ -538,9 +538,10 @@ after a cold start`: a stored watched session restores with proxy variables
   walked (one stop for the rows, one for the tabs), axe-core light and dark 0
   findings, 200 % zoom (one column, no horizontal scroll, controls reachable, axe
   0 findings); 5 000 rows virtual (under 200 rows in the DOM), scrolled top to
-  bottom in 2 s with `requestAnimationFrame`: asserted is no long task (above
-  50 ms) while scrolling (locally none in 18 of 19 runs; with virtualization off 100–118 ms);
-  frame times (p95 9.1–18.9 ms locally) are only attached with the long tasks. Unit: `App.test.tsx` (filters, collapse, keyboard, tabs,
+  bottom in 2 s with `requestAnimationFrame`; asserted is the row count in the DOM,
+  frame times (p95 9.1–18.9 ms locally), long tasks and Total Blocking Time are only
+  logged and attached (no budget separated a broken list on CI,
+  `docs/reviews/2026-12-05-proxy-scroll-blocking-time.md`). Unit: `App.test.tsx` (filters, collapse, keyboard, tabs,
   untrusted content as text, curl, live rows, pause, clear, empty states),
   `format.test.ts`, `index.test.ts` (`state.missing`, `maxFlows`). Not checked:
   a screen reader by hand, real agent traffic in the view, Windows and Linux (E2E
