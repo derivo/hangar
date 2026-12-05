@@ -1,6 +1,6 @@
-import { fireEvent, render, screen, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { beforeAll, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { SessionPane } from './SessionPane';
 import type { SessionView } from '../main/types';
 
@@ -10,6 +10,7 @@ beforeAll(() => {
     disconnect() {}
   } as unknown as typeof ResizeObserver;
 });
+afterEach(() => localStorage.clear());
 
 const session: SessionView = {
   id: 's1',
@@ -295,5 +296,77 @@ describe('SessionPane', () => {
     expect(screen.queryByRole('status')).toBeNull();
     await userEvent.click(screen.getByRole('button', { name: 'Abbrechen' }));
     expect(screen.queryByRole('textbox', { name: 'Befehl' })).toBeNull();
+  });
+
+  describe('collapsible header', () => {
+    function two() {
+      const props = {
+        projectName: 'shop',
+        active: false,
+        api: {
+          update: vi.fn(),
+          restart: vi.fn(),
+          closeSession: vi.fn(),
+          addJob: vi.fn(),
+          secrets: vi.fn(),
+        },
+        terminals: { attach: vi.fn(), fit: vi.fn(), focus: vi.fn(), setCopyOnSelect: vi.fn() },
+        run: vi.fn(async () => {}),
+      };
+      return render(
+        <>
+          <SessionPane {...props} session={{ ...session, id: 's1', description: 'Eins' }} />
+          <SessionPane {...props} session={{ ...session, id: 's2', description: 'Zwei' }} />
+        </>,
+      );
+    }
+    const pane = (name: string) => within(screen.getByRole('region', { name: `Session ${name}` }));
+
+    it('hides every row but the first in all panes and keeps the state', async () => {
+      const view = two();
+      const fold = pane('Eins').getByRole('button', { name: 'Kopfbereich einklappen' });
+      expect(fold).toHaveAttribute('aria-expanded', 'true');
+      expect(fold).toHaveAttribute('title', 'Kopfbereich einklappen');
+      const region = document.getElementById(fold.getAttribute('aria-controls')!)!;
+      expect(region).toContainElement(pane('Eins').getByRole('button', { name: 'Job planen' }));
+      expect(region).toContainElement(pane('Eins').getByRole('list', { name: 'Session-Daten' }));
+
+      await userEvent.click(fold);
+      for (const name of ['Eins', 'Zwei']) {
+        const unfold = pane(name).getByRole('button', { name: 'Kopfbereich ausklappen' });
+        expect(unfold).toHaveAttribute('aria-expanded', 'false');
+        expect(unfold).toHaveTextContent('▾');
+        expect(pane(name).queryByRole('button', { name: 'Job planen' })).toBeNull();
+        expect(pane(name).queryByRole('list', { name: 'Session-Daten' })).toBeNull();
+        expect(pane(name).getByRole('textbox', { name: 'Beschreibung' })).toBeVisible();
+        expect(pane(name).getByRole('button', { name: 'Session schließen' })).toBeVisible();
+      }
+      expect(pane('Eins').getByRole('button', { name: 'Kopfbereich ausklappen' })).toHaveFocus();
+      expect(localStorage.getItem('headerCollapsed')).toBe('1');
+
+      view.unmount();
+      two();
+      const unfold = pane('Zwei').getByRole('button', { name: 'Kopfbereich ausklappen' });
+      await userEvent.click(unfold);
+      expect(pane('Eins').getByRole('button', { name: 'Job planen' })).toBeVisible();
+      expect(
+        pane('Zwei').getByRole('button', { name: 'Kopfbereich einklappen' }),
+      ).toHaveTextContent('▴');
+      expect(localStorage.getItem('headerCollapsed')).toBeNull();
+    });
+
+    it('follows a change from another window of the bay', () => {
+      two();
+      localStorage.setItem('headerCollapsed', '1');
+      act(() => window.dispatchEvent(new StorageEvent('storage', { key: 'headerCollapsed' })));
+      expect(pane('Zwei').getByRole('button', { name: 'Kopfbereich ausklappen' })).toBeVisible();
+    });
+
+    it('keeps an open form visible while the header is collapsed', async () => {
+      setup();
+      await userEvent.click(screen.getByRole('button', { name: 'Job planen' }));
+      await userEvent.click(screen.getByRole('button', { name: 'Kopfbereich einklappen' }));
+      expect(screen.getByRole('textbox', { name: 'Befehl' })).toBeVisible();
+    });
   });
 });

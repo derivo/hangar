@@ -74,6 +74,8 @@ export function restoreSuffix(previous: string): string {
 
 /** Scrollback kept per session (characters). Older output is dropped. */
 export const SCROLLBACK_LIMIT = 500_000;
+/** Input kept per session while its shell starts (characters); input beyond is dropped. */
+export const PENDING_INPUT_LIMIT = 64 * 1024;
 const ENV_KEY = /^[A-Za-z_][A-Za-z0-9_]*$/;
 
 export interface ManagerDeps {
@@ -154,6 +156,8 @@ interface Live {
   size?: { cols: number; rows: number };
   /** The shell started with proxy variables (ADR 0049). */
   watch?: boolean;
+  /** Input of the current start before its shell exists; unset when no start is pending. */
+  pending?: string;
 }
 
 /** Projects, sessions and their shells. Everything the agent bay does lives here. */
@@ -506,7 +510,14 @@ export class SessionManager {
   }
 
   input(id: string, data: string): void {
-    this.live.get(id)?.pty?.write(data);
+    const live = this.live.get(id);
+    if (live?.pty) live.pty.write(data);
+    // A whole chunk or nothing, so an escape sequence is never cut.
+    else if (
+      live?.pending !== undefined &&
+      live.pending.length + data.length <= PENDING_INPUT_LIMIT
+    )
+      live.pending += data;
   }
 
   /** Runs `command` once in its own process: worktree and env of the session (ADR 0014). */
@@ -594,6 +605,7 @@ export class SessionManager {
     this.flushScrollback();
     for (const [id, live] of this.live) {
       this.stopShell(id);
+      live.pending = undefined; // no shell starts any more
       for (const job of live.jobs ?? []) job.kill();
     }
   }
@@ -642,7 +654,9 @@ export class SessionManager {
       ),
     ];
     const watch = session.watchTraffic === true;
-    if (names.length === 0 && !watch) return this.spawnShell(session, live, {});
+    // Input of an older start is dropped; this one keeps input only while it waits.
+    live.pending = names.length === 0 && !watch ? undefined : '';
+    if (live.pending === undefined) return this.spawnShell(session, live, {});
     // Still the newest start of a session that is open, and no shell started meanwhile.
     const current = () =>
       live.start === start && !this.stopped && !live.pty && this.state.sessions.includes(session);
@@ -666,6 +680,7 @@ export class SessionManager {
       // Also a shell that fails to start after the answer: nobody else would catch it.
       .catch((e: Error) => {
         if (!current()) return;
+        live.pending = undefined;
         this.output(session, live, `\r\n\x1b[31m${t.shellNotStarted(e.message)}\x1b[0m\r\n`);
         this.deps.emit('session.exit', { id: session.id, exitCode: -1 });
       });
@@ -692,6 +707,8 @@ export class SessionManager {
     live.pty = pty;
     live.env = env;
     live.watch = proxy !== undefined;
+    if (live.pending) pty.write(live.pending);
+    live.pending = undefined;
     pty.onData((data) => {
       if (live.pty !== pty) return; // a replaced or closed shell
       live.lastOutputAt = this.deps.now();
