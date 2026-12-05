@@ -76,7 +76,13 @@ export function restoreSuffix(previous: string): string {
 export const SCROLLBACK_LIMIT = 500_000;
 /** Input kept per session while its shell starts (characters); input beyond is dropped. */
 export const PENDING_INPUT_LIMIT = 64 * 1024;
+/** A started shell silent this long gets its held input anyway (e.g. an empty prompt). */
+export const HELD_INPUT_MS = 500;
 const ENV_KEY = /^[A-Za-z_][A-Za-z0-9_]*$/;
+/** Diagnostics of shell starts, only with `HANGAR_DEBUG` set (the E2E tests set it). */
+const debug = (message: string) => {
+  if (process.env.HANGAR_DEBUG) console.warn(`[agents] ${message}`);
+};
 
 export interface ManagerDeps {
   dataDir: string;
@@ -156,7 +162,7 @@ interface Live {
   size?: { cols: number; rows: number };
   /** The shell started with proxy variables (ADR 0049). */
   watch?: boolean;
-  /** Input of the current start before its shell exists; unset when no start is pending. */
+  /** Input of the current start until its shell first prints; unset when none is held. */
   pending?: string;
 }
 
@@ -511,13 +517,11 @@ export class SessionManager {
 
   input(id: string, data: string): void {
     const live = this.live.get(id);
-    if (live?.pty) live.pty.write(data);
-    // A whole chunk or nothing, so an escape sequence is never cut.
-    else if (
-      live?.pending !== undefined &&
-      live.pending.length + data.length <= PENDING_INPUT_LIMIT
-    )
-      live.pending += data;
+    // Held while the shell starts, behind the keys held before; a whole chunk or nothing, so
+    // an escape sequence is never cut.
+    if (live?.pending !== undefined) {
+      if (live.pending.length + data.length <= PENDING_INPUT_LIMIT) live.pending += data;
+    } else live?.pty?.write(data);
   }
 
   /** Runs `command` once in its own process: worktree and env of the session (ADR 0014). */
@@ -654,9 +658,13 @@ export class SessionManager {
       ),
     ];
     const watch = session.watchTraffic === true;
-    // Input of an older start is dropped; this one keeps input only while it waits.
+    // Input of an older start is dropped; this one holds input until its shell first prints.
     live.pending = names.length === 0 && !watch ? undefined : '';
     if (live.pending === undefined) return this.spawnShell(session, live, {});
+    const label = `session ${session.id} start ${start}`;
+    debug(
+      `${label}: waiting for${names.length ? ' secret.resolve' : ''}${watch ? ' proxy.env' : ''}`,
+    );
     // Still the newest start of a session that is open, and no shell started meanwhile.
     const current = () =>
       live.start === start && !this.stopped && !live.pty && this.state.sessions.includes(session);
@@ -670,15 +678,19 @@ export class SessionManager {
         const inherited = Object.fromEntries(
           CA_VARS.filter((k) => merged[k] !== undefined).map((k) => [k, merged[k]!]),
         );
-        return { values, proxy: await proxyEnv(session.id, inherited) };
+        const proxy = await proxyEnv(session.id, inherited);
+        debug(`${label}: proxy.env answered`);
+        return { values, proxy };
       })
       .then(({ values, proxy }) => {
-        if (!current()) return;
+        if (!current()) return debug(`${label}: superseded, no shell`);
+        debug(`${label}: spawning the shell`);
         this.spawnShell(session, live, values, proxy);
         this.changed();
       })
       // Also a shell that fails to start after the answer: nobody else would catch it.
       .catch((e: Error) => {
+        debug(`${label}: failed${current() ? '' : ' (superseded)'}: ${e.message}`);
         if (!current()) return;
         live.pending = undefined;
         this.output(session, live, `\r\n\x1b[31m${t.shellNotStarted(e.message)}\x1b[0m\r\n`);
@@ -707,17 +719,27 @@ export class SessionManager {
     live.pty = pty;
     live.env = env;
     live.watch = proxy !== undefined;
-    if (live.pending) pty.write(live.pending);
-    live.pending = undefined;
+    // Held keys go in once the shell printed: a Ctrl+C before it set up its signal
+    // handling would kill it (SIGINT to the fresh process).
+    const release = () => {
+      if (live.pty !== pty || live.pending === undefined) return;
+      const held = live.pending;
+      live.pending = undefined;
+      if (held) pty.write(held);
+    };
+    if (live.pending !== undefined) setTimeout(release, HELD_INPUT_MS).unref?.();
     pty.onData((data) => {
       if (live.pty !== pty) return; // a replaced or closed shell
+      release();
       live.lastOutputAt = this.deps.now();
       this.setStatus(session.id, afterOutput(session.status));
       this.output(session, live, data);
     });
     pty.onExit((exitCode) => {
       if (live.pty !== pty) return; // an old shell after restart
+      debug(`session ${session.id}: shell exited (${exitCode})`);
       live.pty = undefined;
+      live.pending = undefined;
       live.agent = undefined;
       this.deps.emit('session.exit', { id: session.id, exitCode });
       this.changed();

@@ -1089,6 +1089,33 @@ As in the mockup ([mockups/proxy-bay.html](mockups/proxy-bay.html)):
 
 ### Step 6 – Export, pass-through, CA renewal
 
+**Done 2026-12-03** (`bays/proxy/src/main/index.test.ts` "exports …", "passes a host
+through …", "matches pass-through patterns as mitmproxy does …", "renews the CA …";
+`src/ui/App.test.tsx` "export, pass-through, CA renewal"; `e2e/proxy-ca.spec.ts` with a real
+mitmdump). Differences from the plan below:
+
+- The pass-through list is kept by the bay (`<dataDir>/pass-through.json`) and shown in
+  the proxy bay's left column with "Stop passing through", not in the app's settings: a
+  bay cannot write its own settings (`ctx.settings` has `get` and `onChange` only), and a
+  text setting next to it would be a second list.
+- Pattern: every character of `host:port` except word characters and `:` is escaped,
+  anchored with `^…$`; the host is stored in lower case (mitmproxy matches case
+  insensitively). Only `[\w.:[\]-]` hosts and ports 1–65535 are accepted.
+- "Cached `proxy.env` answers cleared": the bay caches only port and password per
+  session, which stay (the restarted engine binds the same listeners); bundle and
+  `caFile` are built at every call from the current generation, and an answer being
+  built when the renewal begins is built again. Old generations are not removed yet.
+- The HAR goes to the person as a download of the bay page (Electron's save dialog);
+  CONNECT rows (tunnels, failed TLS) get the URL `https://host:port`, SSE events become
+  the response text, WebSocket messages Chrome's `_webSocketMessages`, Hangar's own
+  fields `_hangar` (session, class, state, error, truncated). `httpVersion` is empty
+  (not stored) and the timings carry only `wait`.
+- "Opens in a browser's network panel" was not checked: importing a HAR in the DevTools
+  network panel is a manual step (STATUS).
+- The `lsof` observation ran outside Hangar with the same variables (proxy port closed
+  for the outage; own mitmdump with an untrusted CA for a running shell after a
+  renewal); result in the threat model of ADR 0049.
+
 - HAR 1.2 export of the filtered rows or the selection, redacted as stored,
   with the warning about bodies.
 - "Pass through this host": escaped and anchored `host:port` for

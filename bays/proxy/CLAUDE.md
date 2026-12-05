@@ -4,8 +4,8 @@ Purpose: runs mitmproxy (`mitmdump`) as a local intercepting proxy for watched
 agent sessions and shows their traffic per project and session (ADR 0049,
 steps in `docs/roadmap.md`, "Proxy bay"). Built so far: the engine (step 2),
 watched sessions through it (step 3) and the flow store with `flow.list` and
-`flow.get` for agents (step 4) and the flow view (step 5); export, pass-through
-and CA renewal come with step 6.
+`flow.get` for agents (step 4), the flow view (step 5) and HAR export,
+pass-through and CA renewal (step 6).
 
 ## Layout
 
@@ -21,6 +21,10 @@ and CA renewal come with step 6.
   `rules` (first match), counters per session key, pause rows, new and changed
   flows to the UI every 250 ms. Open flows that are evicted stay as small
   orphans (at most 10 000) so their end still counts bytes and errors.
+- `src/main/har.ts` – HAR 1.2 of stored flows: headers and URL as stored (redacted),
+  bodies as kept (text, else base64), SSE events as the response text, WebSocket messages
+  as Chrome's `_webSocketMessages`, Hangar's own fields under `_hangar`; `log.comment`
+  carries the bodies warning.
 - `src/main/sessions.ts` – project, name, color, status, agent and
   `watchActive` per session key from `session.info`, at most every 5 s; an
   ended session keeps its last values.
@@ -39,7 +43,8 @@ and CA renewal come with step 6.
   (`caOnly()`, for `curl.exe`), `renew()`.
 - `src/ui/` – the flow view (step 5): `App.tsx` (header with engine and pause,
   sessions by project, filters, virtual table), `Detail.tsx` (tabs), `format.ts`
-  (sizes, times, redaction marks, JSON, curl), `api.ts` (channels), `messages.ts`.
+  (sizes, times, redaction marks, JSON, curl), `api.ts` (channels), `messages.ts`,
+  `Dialog.tsx` (modal dialog of the export and the renewal).
 
 ## Functions
 
@@ -79,9 +84,12 @@ dropped when it is unbound). Another session's flow is `Unknown flow`, anything 
 `session.info` at most every 5 s per session), `flows({ project?, session?,
 classes?, text?, errorsOnly?, before?, limit })` (newest first, `session` is the
 key, `before` a time in ms, pause rows included), `flow.get(id)`, `clear({
-project?, session? })`, `pause(boolean)`. Events `flow` (new and changed rows,
-batched every 250 ms) and `state`. `export`, `passThrough` and `renewCa` come with
-step 6.
+project?, session? })`, `pause(boolean)`, `export({ ids? })` (HAR 1.2 of these
+flows, else of all stored ones; the UI saves it as a download, Electron asks where),
+`passThrough({ host, port, remove? })` (adds or removes `host:port`, lower case, in
+`state.passThrough`), `renewCa()`. Events `flow` (new and changed rows, batched every
+250 ms) and `state`. `state` sessions carry `staleCa`: the running shell got its
+bundle before the last renewal ("restart to trust the new CA").
 
 ## Addon protocol
 
@@ -108,6 +116,20 @@ Events (stdout): `hello { version }` at start, `flow.request`, `flow.response`
   (`e2e/fixtures/fake-mitmdump.mjs`) through the setting `mitmdumpPath`; the test's
   lines become addon events.
 
+- Pass-through: the list lives in `<dataDir>/pass-through.json`, not in the app's
+  settings (a bay cannot write its settings). Each entry becomes `^<escaped host:port>$`
+  for `ignore_hosts` (`ignorePattern()`: every character but word characters and `:`
+  escaped); mitmproxy matches with `re.search` and `IGNORECASE` against the server
+  address, Host header and SNI, each with the port, for new connections only. Host and
+  port come from traffic: only `[\w.:[\]-]` and ports 1–65535 are accepted.
+- CA renewal (`renewCa`, ADR 0049 order): `proxy.env` waits while it runs, `ca.renew()`
+  removes the CA and starts the next generation, a started engine restarts with its
+  listeners (mitmdump writes the new CA, 0600 by its own umask, folder 0700), then
+  answers resume. An answer that was being built when the renewal began is built
+  again; a call whose session ended while it waited fails with `Session ended` instead
+  of binding a port nobody unbinds. `ignore` and `capture` sent during an engine start
+  wait for it, so the running mitmdump gets the current value. Port and password stay; bundles of the old generation stay unchanged and are
+  not removed yet.
 - Settings are single-line text fields: rules are separated by `;` (or line
   breaks). An invalid rule is skipped and named in `state.settingErrors`; the
   valid ones stay active. Empty, or without a single valid rule, the default

@@ -353,6 +353,22 @@ describe('MitmEngine', () => {
     expect(engine.status()).toMatchObject({ state: 'running', listeners: 0 });
   });
 
+  it('sends pass-through and capture changes made while the engine starts (review 2026-12-03)', async () => {
+    const { engine, children } = setup({
+      onSpawn: (child) => children.length > 1 && child.holding.add('listen'),
+    });
+    await engine.listen(4001, 'a');
+    const restart = engine.restart();
+    await until(() => children[1]?.commands.some((c) => c.op === 'listen') ?? false);
+    // The start already passed its ignore and capture step.
+    const ignored = engine.ignore(['^a\\.b:1$']);
+    const captured = engine.setCapture(false);
+    children[1]!.held.shift()!();
+    await Promise.all([restart, ignored, captured]);
+    expect(children[1]!.commands.map((c) => c.op)).toEqual(['listen', 'ignore', 'capture']);
+    expect(children[1]!.commands[1]).toMatchObject({ hosts: ['^a\\.b:1$'] });
+  });
+
   it('stays stopped when mitmdump dies while stop waits for its start', async () => {
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
     const { engine, children } = setup({ autoHello: false });

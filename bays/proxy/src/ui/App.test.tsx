@@ -1,6 +1,6 @@
 import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { App } from './App';
 import type { FlowRow, ProxyApi, Row } from './api';
 import type { ProxyState } from '../main/index';
@@ -23,6 +23,7 @@ const session = (key: string, name: string, more: Record<string, unknown> = {}) 
   agent: 'claude',
   ended: false,
   watchActive: true,
+  staleCa: false,
   counters: counters(1, { 'model-api': 1 }),
   ...more,
 });
@@ -38,6 +39,7 @@ const STATE: ProxyState = {
   settingErrors: [],
   missing: null,
   maxFlows: 5000,
+  passThrough: [],
   projects: [
     {
       id: 'p1',
@@ -110,6 +112,9 @@ function setup(state: ProxyState = STATE, rows: Row[] = ROWS) {
     get: vi.fn(async (id: string) => detail(id)),
     clear: vi.fn(async () => {}),
     pause: vi.fn(async () => {}),
+    export: vi.fn(async (_ids: string[]) => ({ log: { version: '1.2', entries: [] } })),
+    passThrough: vi.fn(async (_a: { host: string; port: number; remove?: boolean }) => {}),
+    renewCa: vi.fn(async () => {}),
     onState: (l: (s: ProxyState) => void) => ((listeners.state = l), () => {}),
     onStatus: () => () => {},
     onFlows: (l: (r: FlowRow[]) => void) => ((listeners.flows = l), () => {}),
@@ -127,6 +132,16 @@ const rowButtons = () => within(table()).queryAllByRole('button');
 const urls = () => rowButtons().map((b) => b.textContent);
 
 afterEach(() => localStorage.clear());
+
+// jsdom has no modal dialogs.
+beforeAll(() => {
+  HTMLDialogElement.prototype.showModal ??= function (this: HTMLDialogElement) {
+    this.open = true;
+  };
+  HTMLDialogElement.prototype.close ??= function (this: HTMLDialogElement) {
+    this.open = false;
+  };
+});
 
 describe('proxy bay UI (roadmap step 5)', () => {
   it('shows the engine with version and ports, and the sessions with status as text', async () => {
@@ -455,5 +470,128 @@ describe('proxy bay UI (roadmap step 5)', () => {
       await screen.findByRole('tabpanel');
       expect(document.activeElement).toBe(first);
     });
+  });
+});
+
+describe('export, pass-through, CA renewal (roadmap step 6)', () => {
+  it('exports the shown rows or the selection as a HAR file after the bodies warning', async () => {
+    const user = userEvent.setup();
+    const created: Blob[] = [];
+    URL.createObjectURL = vi.fn((b: Blob) => (created.push(b), 'blob:har'));
+    URL.revokeObjectURL = vi.fn();
+    const click = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {});
+    const { api } = setup();
+    await screen.findByText('api.example.com/f1');
+    // Filtered to the session "Planung": the shown rows are f1 and f3.
+    await user.click(screen.getByRole('button', { name: /Planung/ }));
+    await user.click(screen.getByRole('button', { name: 'Als HAR exportieren' }));
+    const dialog = screen.getByRole('dialog', { name: 'Als HAR exportieren' });
+    expect(
+      within(dialog).getByText(/Bodies sind nicht geschwärzt und können Secrets enthalten/),
+    ).toBeTruthy();
+    const shown = within(dialog).getByRole('radio', { name: 'Gezeigte Anfragen (2)' });
+    expect((shown as HTMLInputElement).checked).toBe(true);
+    // Nothing selected: the selection cannot be chosen.
+    expect(
+      (within(dialog).getByRole('radio', { name: 'Ausgewählte Anfrage' }) as HTMLInputElement)
+        .disabled,
+    ).toBe(true);
+    await user.click(within(dialog).getByRole('button', { name: 'HAR speichern' }));
+    expect(api.export).toHaveBeenCalledWith(['f1', 'f3']);
+    await waitFor(() => expect(click).toHaveBeenCalled());
+    const anchor = click.mock.contexts[0] as HTMLAnchorElement;
+    expect(anchor.download).toMatch(/^hangar-proxy-.*\.har$/);
+    expect(JSON.parse(await created[0]!.text())).toEqual({ log: { version: '1.2', entries: [] } });
+    expect(screen.queryByRole('dialog')).toBeNull();
+
+    // The selection, and Escape closes without exporting.
+    await user.click(screen.getByText('api.example.com/f3'));
+    await user.click(screen.getByRole('button', { name: 'Als HAR exportieren' }));
+    await user.click(screen.getByRole('radio', { name: 'Ausgewählte Anfrage' }));
+    await user.click(screen.getByRole('button', { name: 'HAR speichern' }));
+    expect(api.export).toHaveBeenLastCalledWith(['f3']);
+    await user.click(screen.getByRole('button', { name: 'Als HAR exportieren' }));
+    await user.click(screen.getByRole('radio', { name: /Gezeigte Anfragen/ }));
+    await user.keyboard('{Escape}');
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(api.export).toHaveBeenCalledTimes(2);
+    click.mockRestore();
+  });
+
+  it('offers "Pass through this host" on a failed TLS connection, and lists passed hosts to remove', async () => {
+    const user = userEvent.setup();
+    const failed = flow('t9', 'dev.hangar.agents/s1', {
+      method: 'CONNECT',
+      url: 'pinned.invalid:8443',
+      status: null,
+      state: 'failed',
+      error: 'certificate unknown',
+    });
+    const { api, pushState } = setup(STATE, [...ROWS, failed]);
+    api.get.mockImplementation(async (id: string) =>
+      id === 't9'
+        ? {
+            ...detail('t9'),
+            ...failed,
+            requestHeaders: [],
+            responseHeaders: [],
+            requestBody: null,
+            messages: [],
+          }
+        : detail(id),
+    );
+    await user.click(await screen.findByText('api.example.com/f1'));
+    await screen.findByRole('tabpanel');
+    expect(screen.queryByRole('button', { name: /Host durchreichen/ })).toBeNull();
+    await user.click(screen.getByText('pinned.invalid:8443'));
+    const pass = await screen.findByRole('button', {
+      name: 'Host durchreichen: pinned.invalid:8443',
+    });
+    expect(pass.getAttribute('aria-describedby')).toBe('pass-hint');
+    expect(screen.getByText(/ab der nächsten Verbindung ohne Mitlesen/)).toBeTruthy();
+    await user.click(pass);
+    expect(api.passThrough).toHaveBeenCalledWith({ host: 'pinned.invalid', port: 8443 });
+    pushState({ ...STATE, passThrough: ['pinned.invalid:8443', '::1:9'] });
+    const list = screen.getByRole('list', { name: 'Durchgereichte Hosts' });
+    expect(
+      within(list)
+        .getAllByRole('listitem')
+        .map((l) => l.textContent),
+    ).toEqual([expect.stringContaining('pinned.invalid:8443'), expect.stringContaining('::1:9')]);
+    await user.click(within(list).getByRole('button', { name: 'Nicht mehr durchreichen: ::1:9' }));
+    expect(api.passThrough).toHaveBeenLastCalledWith({ host: '::1', port: 9, remove: true });
+  });
+
+  it('renews the CA after a confirmation and names sessions that must restart', async () => {
+    const user = userEvent.setup();
+    const { api, pushState } = setup();
+    await screen.findByText('api.example.com/f1');
+    await user.click(screen.getByRole('button', { name: 'CA erneuern' }));
+    const dialog = screen.getByRole('dialog', { name: 'Proxy-CA erneuern' });
+    expect(
+      within(dialog).getByText(/laufende beobachtete Shells vertrauen ihr nicht/),
+    ).toBeTruthy();
+    await user.click(within(dialog).getByRole('button', { name: 'Abbrechen' }));
+    expect(api.renewCa).not.toHaveBeenCalled();
+    await user.click(screen.getByRole('button', { name: 'CA erneuern' }));
+    await user.click(
+      within(screen.getByRole('dialog')).getByRole('button', { name: 'CA erneuern' }),
+    );
+    expect(api.renewCa).toHaveBeenCalledTimes(1);
+    const [shop] = STATE.projects;
+    pushState({
+      ...STATE,
+      projects: [
+        { ...shop!, sessions: [{ ...shop!.sessions[0]!, staleCa: true }, shop!.sessions[1]!] },
+        STATE.projects[1]!,
+      ],
+    });
+    const nav = screen.getByRole('navigation', { name: 'Beobachtete Sessions' });
+    expect(within(nav).getByRole('button', { name: /Planung/ }).textContent).toContain(
+      'neu starten, um der neuen CA zu vertrauen',
+    );
+    expect(within(nav).getByRole('button', { name: /Review/ }).textContent).not.toContain(
+      'neu starten',
+    );
   });
 });

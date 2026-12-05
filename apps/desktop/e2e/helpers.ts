@@ -30,8 +30,24 @@ let expectedErrors: RegExp[] = [];
 /** Lets the running test's pages throw errors matching `pattern`. */
 export const expectPageError = (pattern: RegExp) => void expectedErrors.push(pattern);
 
+/** stdout and stderr of the apps launched in a test, with the time of each chunk. */
+let mainOutput: string[] = [];
+
 /** Fails a test whose pages threw, even when everything it checked looked right. */
-export const test = base.extend<{ noPageErrors: void }>({
+export const test = base.extend<{ noPageErrors: void; mainLog: void }>({
+  // A failed attempt keeps the main process output (with `HANGAR_DEBUG`) next to its trace.
+  mainLog: [
+    // eslint-disable-next-line no-empty-pattern
+    async ({}, use, testInfo) => {
+      mainOutput = [];
+      await use();
+      if (testInfo.status === testInfo.expectedStatus || !mainOutput.length) return;
+      const path = testInfo.outputPath('main-process.log');
+      writeFileSync(path, mainOutput.join(''));
+      await testInfo.attach('main-process.log', { path, contentType: 'text/plain' });
+    },
+    { auto: true },
+  ],
   noPageErrors: [
     // Playwright reads the fixtures a function uses from its first parameter's pattern.
     // eslint-disable-next-line no-empty-pattern
@@ -121,6 +137,7 @@ export async function launch(options: LaunchOptions = {}) {
       HANGAR_USER_DATA: userData,
       ...(!useBundledBays && { HANGAR_BAYS_DIR: bayDirs.join(delimiter) }),
       HANGAR_E2E: '1',
+      HANGAR_DEBUG: '1',
       // Tests address controls by their German names; `''` falls back to settings and system.
       HANGAR_LOCALE: 'de',
       // The packaged app would start a LaunchAgent in every test (ADR 0036); local-server.spec.ts sets 1.
@@ -128,6 +145,12 @@ export async function launch(options: LaunchOptions = {}) {
       ...options.env,
     },
   });
+  // shortcut: output before launch() resolves is not captured (no process handle earlier); enough
+  // for diagnostics after the start, capture via a file in the main process if start logs matter.
+  for (const stream of [app.process().stdout, app.process().stderr])
+    stream?.on('data', (chunk) =>
+      mainOutput.push(`${new Date().toISOString().slice(11, 23)} ${String(chunk)}`),
+    );
   await watchErrors(app);
   // Not firstWindow(): a bay view may finish loading before the shell window.
   const shell = await bayPage(app, 'out/renderer/index.html');

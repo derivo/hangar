@@ -186,11 +186,15 @@ export class MitmEngine implements Engine {
 
   async setCapture(on: boolean): Promise<void> {
     this.capture = on;
+    // A start in progress may have sent the old value already: send it once it is done.
+    await this.starting?.catch(() => {});
     if (this.state === 'running') await this.protocol!.request('capture', { on });
   }
 
   async ignore(hosts: string[]): Promise<void> {
     this.ignored = hosts;
+    // A start in progress may have sent the old value already: send it once it is done.
+    await this.starting?.catch(() => {});
     if (this.state === 'running') await this.protocol!.request('ignore', { hosts });
   }
 
