@@ -69,7 +69,7 @@ function entry(store: FlowStore, f: StoredFlow) {
         ...(down && { text: down.text }),
         ...(down?.b64 && { encoding: 'base64' }),
       },
-      redirectURL: '',
+      redirectURL: header(f.responseHeaders, 'location'),
       headersSize: -1,
       bodySize: f.bytesDown,
     },

@@ -275,6 +275,8 @@ export function systemRoots(
   return readFileSync(file, 'utf8');
 }
 
+/** Only the certificate blocks: a file may also hold a private key, which must not be copied. */
+const certificates = (pem: string) => (pem.match(PEM) ?? []).join('\n');
 const joined = (parts: string[]) => parts.map((p) => (p.endsWith('\n') ? p : `${p}\n`)).join('');
 
 export class Ca {
@@ -319,7 +321,7 @@ export class Ca {
     const parts = [this.roots()];
     if (extraFile) {
       try {
-        parts.push(readFileSync(extraFile, 'utf8'));
+        parts.push(certificates(readFileSync(extraFile, 'utf8')));
       } catch (e) {
         throw new Error(`upstreamCaFile ${extraFile}: ${(e as Error).message}`, { cause: e });
       }
@@ -338,7 +340,7 @@ export class Ca {
     const inherited = new Set(CERT_VARS.map((v) => env[v]).filter((p) => p && existsSync(p)));
     const content = joined([
       this.roots(),
-      ...[...inherited].map((p) => readFileSync(p!, 'utf8')),
+      ...[...inherited].map((p) => certificates(readFileSync(p!, 'utf8'))),
       readFileSync(this.certFile, 'utf8'),
     ]);
     const hash = createHash('sha256').update(content).digest('hex').slice(0, 16);

@@ -689,9 +689,7 @@ export class SessionManager {
         // Closed or restarted meanwhile: a bind now would never be unbound.
         if (!watch || !current()) return { values };
         const merged = this.merged(session, values);
-        const inherited = Object.fromEntries(
-          CA_VARS.filter((k) => merged[k] !== undefined).map((k) => [k, merged[k]!]),
-        );
+        const inherited = inheritedCa(merged);
         const proxy = await proxyEnv(session.id, inherited);
         debug(`${label}: proxy.env answered`);
         return { values, proxy };
@@ -861,6 +859,20 @@ export function withCliPath(
   const separator = platform === 'win32' ? ';' : ':';
   result.PATH = path ? `${cliDir}${separator}${path}` : cliDir;
   return result;
+}
+
+/** The CA variables of `env`; on Windows in any spelling, the last one wins as there. */
+export function inheritedCa(
+  env: Record<string, string>,
+  platform: NodeJS.Platform = process.platform,
+): Record<string, string> {
+  const pairs = CA_VARS.map((name) => {
+    const key = Object.keys(env).findLast((k) =>
+      platform === 'win32' ? k.toUpperCase() === name : k === name,
+    );
+    return [name, key === undefined ? undefined : env[key]];
+  });
+  return Object.fromEntries(pairs.filter(([, v]) => v !== undefined));
 }
 
 /**

@@ -1,7 +1,11 @@
 # ADR 0049 – Proxy bay: watch what agent sessions send and receive
 
-Status: proposed 2026-11-23, revised after the Codex review
+Status: accepted 2026-12-06 (built in steps 2–6, final review in step 7:
+[reviews/2026-12-06-proxy-final-review.md](../reviews/2026-12-06-proxy-final-review.md));
+proposed 2026-11-23, revised after the Codex review
 ([reviews/2026-11-23-traffic-bay-plan.md](../reviews/2026-11-23-traffic-bay-plan.md)).
+The built bay differs from the plan in a few points, see "Deviations from the plan"
+at the end.
 Builds on [ADR 0004](0004-bay-runtime.md) (bay runtime),
 [ADR 0021](0021-password-bay.md) (a bay hands values to the agent bay at shell
 start), [ADR 0032](0032-manifest-permissions.md) (`uses`),
@@ -384,3 +388,35 @@ kind: 'sse' | 'ws-text' | 'ws-binary', encoding: 'utf8' | 'base64', data }[]`;
   no telemetry.
 - **A function of the agent bay to switch watching from the proxy bay**:
   one place to switch is enough.
+
+## Deviations from the plan
+
+Recorded per step in [roadmap.md – Proxy bay](../roadmap.md#proxy-bay) (steps 3–6);
+the ones that change a decision above:
+
+- **`proxy.env` answer** (step 3): `{ env, bundle, caFile, gitConfig? }`. The proxy
+  variables come in upper and lower case, the CA variables and
+  `GIT_HTTP_PROXY_AUTHMETHOD` in upper case only; `caFile` is the CA alone for
+  `curl.exe`.
+- **Classification in the bay, not the addon** (step 4): there is no `rules` command.
+  Rules are separated by `;` or line breaks (settings are single-line); an invalid rule
+  is skipped and named in the UI while the valid ones stay active, and only without a
+  single valid rule do the defaults apply. Rules classify flows that start after a
+  change.
+- **Rows and errors** (step 4): `tls.failed` becomes a failed `CONNECT host:port` row
+  (for "Pass through this host"); errors are failed flows and HTTP status 400 and
+  above. A compressed event stream is not split into SSE events.
+- **UI** (step 5): the UI loads the stored rows once and filters them itself; the
+  summary line of the mockup is left out. "Clear" clears the selected scope (all, a
+  project or a session) and "Follow" is a plain toggle; both stay as they are
+  (decided 2026-12-06). The scroll test of 5 000 rows asserts the rows in the DOM,
+  not frame times, which measured the CI runner's cadence.
+- **Pass-through list** (step 6): kept by the bay in `<dataDir>/pass-through.json`
+  and shown in its left column with "Stop passing through", not in the app's
+  settings: a bay cannot write its settings.
+- **CA renewal** (step 6): the bay caches only port and password per session; bundle
+  and `caFile` are built at every call. Old bundle generations are not removed yet
+  (planned: "when no session uses them").
+- **HAR** (step 6): saved as a download of the bay page; `httpVersion` is empty and
+  the timings carry only `wait`, because neither is stored. Importing it into a
+  browser's network panel was not checked (manual).

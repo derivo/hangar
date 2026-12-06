@@ -314,6 +314,17 @@ describe('proxy bay UI (roadmap step 5)', () => {
     expect(follow.getAttribute('aria-pressed')).toBe('false');
   });
 
+  it('drops a shown detail once its flow is no longer stored (review 2026-12-06)', async () => {
+    const user = userEvent.setup();
+    const { api, pushFlows } = setup();
+    await user.click(await screen.findByText('api.example.com/f1'));
+    await screen.findByRole('button', { name: /curl/ });
+    api.get.mockRejectedValueOnce(new Error('Unknown flow'));
+    pushFlows([flow('f1', 'dev.hangar.agents/s1', { bytesDown: 300 })]);
+    await screen.findByText('Diese Anfrage ist nicht mehr gespeichert.');
+    expect(screen.queryByRole('button', { name: /curl/ })).toBeNull();
+  });
+
   it('pauses and resumes, then shows the pause row; clear empties the scope', async () => {
     const user = userEvent.setup();
     const { api, pushState } = setup();

@@ -1135,6 +1135,24 @@ direct connections, and the result goes into the threat model.
 
 ### Step 7 – Documentation and review
 
+**Done 2026-12-06** (`docs/reviews/2026-12-06-proxy-final-review.md`; ADR 0049 accepted with
+its "Deviations from the plan"). Decided by the person (2026-12-06): "Clear" clears the
+selected scope (all, a project or a session) and "Follow" is a plain toggle; both stay as
+they are. Notes:
+
+- `docs/bay-development.md` already listed `onBaysStarted` and has no bay list;
+  `bays/agents/CLAUDE.md` already described watching traffic and `session.info`.
+- Codex review of the whole proxy feature (first pass) and a security pass (second):
+  small confirmed bugs fixed test-first in this step; larger ones are listed in the
+  review record as open items with a proposed plan, not fixed here.
+- Manual checks of step 6 as far as automatable: a HAR from an E2E run (real mitmdump and
+  the fake engine) validated against the HAR 1.2 schema and semantic checks; axe light
+  and dark on every proxy view; Windows and Linux CI run the proxy bay's unit and engine
+  integration tests, not its E2E specs. Still manual: importing a HAR into a browser's
+  network panel, a screen reader pass (VoiceOver), E2E on Windows and Linux.
+
+Plan:
+
 `bays/proxy/CLAUDE.md`, `docs/mcp.md` (`flow.list`, `flow.get`),
 `docs/bay-development.md` (bay list, `onBaysStarted`), `bays/agents/CLAUDE.md` (watch traffic, `session.info`), README
 packages, STATUS, CHANGELOG "Unreleased", ADR 0049 to "accepted". Codex review
