@@ -1011,6 +1011,9 @@ body {
 .terminal-host {
   position: relative;
   height: 100%;
+  /* xterm's 80 × 24 before the first fit must not make the field scroll: with room-taking
+     scroll bars the fit then measured too small and the shell got a second size. */
+  overflow: hidden;
 }
 
 /* Brief notice after copy on select; empty means hidden. */

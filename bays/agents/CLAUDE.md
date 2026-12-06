@@ -64,6 +64,7 @@ and early output is dropped as before.
 
 ## Pitfalls
 
+- `.terminal-host` has `overflow: hidden`: before the first fit xterm is 80 × 24; overflowing the field it made room-taking scroll bars appear (macOS "always", CI), the fit came out 2 columns and 1 row too small and the shell got a second size right after. A size change while output is in flight makes readline redraw its prompt for the new width, which can draw over the last output line when readline's width is smaller than xterm's (it moves up a line it thinks wrapped; `grid.spec.ts` "a new session sends its shell the size of its field only"). Still open: the shell starts at 100 × 30 (`spawnShell`) until the first resize arrives; that redraw comes from a wider width and does not move up (CI 40 of 40 after the fix), but a field wider than 100 columns is not covered.
 - `Workspace.tsx` measures the character size via `.cell-probe` and observes the probe with `ResizeObserver`: the theme CSS arrives only at `dom-ready`, the font after that; measuring once would otherwise have locked in the fallback font.
 - If the header of a field (`SessionPane`) changes, `CHROME` in `Workspace.tsx` must match: `e2e/grid.spec.ts` checks with `stty size` that a field of minimum size holds 60 × 16 characters.
 - `closeSession` takes the session out of the state before it removes the worktree; this way nobody can restart it in the meantime.
