@@ -84,6 +84,11 @@ test('the session header collapses to its first row for all sessions and stays s
 
   const second = await launch({ bayDirs: [repoBays], env, userData: first.userData });
   try {
+    // Saved bounds larger than the display are not restored (CI): without the same window the
+    // grid could stack the fields when collapsed and place them side by side when expanded.
+    await second.app.evaluate(({ BrowserWindow }) =>
+      BrowserWindow.getAllWindows()[0]!.setBounds({ x: 0, y: 0, width: 1728, height: 1080 }),
+    );
     await second.shell.getByRole('button', { name: 'Agents' }).click();
     const restored = await bayPage(second.app, 'agents/dist/ui');
     const focused = restored.locator('.field[data-focused]');
