@@ -57,6 +57,8 @@ function toggleHeader() {
   else localStorage.setItem(HEADER_COLLAPSED, '1');
   headerListeners.forEach((listener) => listener());
 }
+/** Whether the session headers are collapsed; the grid counts their height (`Workspace`). */
+export const useHeaderCollapsed = () => useSyncExternalStore(subscribeHeader, headerCollapsed);
 
 export function SessionPane(props: Props) {
   const { session, projectName, active, api, terminals, run } = props;
@@ -118,7 +120,7 @@ export function SessionPane(props: Props) {
   const jobId = useId();
   const colorId = useId();
   const detailsId = useId();
-  const collapsed = useSyncExternalStore(subscribeHeader, headerCollapsed);
+  const collapsed = useHeaderCollapsed();
 
   const saveDescription = () => {
     if (draft !== null && draft.trim() !== session.description) {
