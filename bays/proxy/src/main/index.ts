@@ -219,8 +219,11 @@ export function createProxyBay(
     platform = process.platform,
   } = options;
   let engine: Engine | undefined;
+  /** Counts activations and deactivations: a bind of an older one must not start the engine. */
+  let generation = 0;
   return {
     activate(ctx) {
+      const active = ++generation;
       const ca = (options.ca ?? ((dir) => new Ca(dir)))(ctx.dataDir);
       // The engine starts with the first watched session, not with Hangar.
       const current = (engine = makeEngine(ctx, ca));
@@ -338,6 +341,7 @@ export function createProxyBay(
       const bind = async (key: string): Promise<{ port: number; password: string }> => {
         for (;;) {
           const port = await pickPort();
+          if (active !== generation) throw new Error('Proxy bay stopped');
           const at = freed.get(port);
           if (taken.has(port) || (at !== undefined && now() - at < REUSE_MS)) continue;
           freed.delete(port);
@@ -604,6 +608,7 @@ export function createProxyBay(
       });
     },
     async deactivate() {
+      generation++;
       await engine?.stop();
     },
   };

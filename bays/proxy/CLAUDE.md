@@ -2,10 +2,11 @@
 
 Purpose: runs mitmproxy (`mitmdump`) as a local intercepting proxy for watched
 agent sessions and shows their traffic per project and session (ADR 0049,
-steps in `docs/roadmap.md`, "Proxy bay"). Built so far: the engine (step 2),
-watched sessions through it (step 3) and the flow store with `flow.list` and
-`flow.get` for agents (step 4), the flow view (step 5) and HAR export,
-pass-through and CA renewal (step 6).
+steps in `docs/roadmap.md`, "Proxy bay"). Steps 1–7 done (ADR 0049 accepted
+2026-12-06), step 8 (hardening, the open findings of the final review) open: the engine (step 2), watched sessions through it (step 3), the flow
+store with `flow.list` and `flow.get` for agents (step 4), the flow view (step 5),
+HAR export, pass-through and CA renewal (step 6); final review in step 7
+(`docs/reviews/2026-12-06-proxy-final-review.md`).
 
 ## Layout
 
@@ -14,7 +15,9 @@ pass-through and CA renewal (step 6).
   `maxFlows`, `maxMegabytes`, `rules`, `mitmdumpPath`, `upstreamCaFile`.
 - `src/main/index.ts` – `proxy.env` (ports per session, origin keys, 60 s
   before a freed port is used again), `proxy.status`, unbinding on
-  `onAgentSessionEnded`, `flow.list`/`flow.get`, the UI channels.
+  `onAgentSessionEnded`, `flow.list`/`flow.get`, the UI channels. A `proxy.env` call
+  that picks its port after `deactivate` fails with `Proxy bay stopped` instead of
+  starting the engine again.
 - `src/main/store.ts` – `FlowStore`: ring buffer by count and bytes, flows by
   id, bodies, stream chunks and messages up to 1 MB per direction and 10 000
   messages per flow (SSE split into events unless compressed), classes by
@@ -24,7 +27,10 @@ pass-through and CA renewal (step 6).
 - `src/main/har.ts` – HAR 1.2 of stored flows: headers and URL as stored (redacted),
   bodies as kept (text, else base64), SSE events as the response text, WebSocket messages
   as Chrome's `_webSocketMessages`, Hangar's own fields under `_hangar`; `log.comment`
-  carries the bodies warning.
+  carries the bodies warning; `redirectURL` is the `Location` header. Not stored, so not
+  exported: `httpVersion` (empty) and timings other than `wait`. A binary request body is
+  base64 in `postData.text` with `comment: 'base64'` (HAR 1.2 has no encoding field
+  there). Compressed bodies are exported as sent, not decoded (open, review 2026-12-06).
 - `src/main/sessions.ts` – project, name, color, status, agent and
   `watchActive` per session key from `session.info`, at most every 5 s; an
   ended session keeps its last values.
@@ -37,7 +43,8 @@ pass-through and CA renewal (step 6).
 - `src/main/protocol.ts` – JSON lines to and from the addon, request ids, 5 s
   per command, bounded queue (1 000 lines, 8 MB), counted warnings.
 - `src/main/ca.ts` – CA folder (0700, key files 0600), `upstream.pem` (system
-  roots plus `upstreamCaFile`; macOS roots: `cert.pem`, keychain and Node's
+  roots plus `upstreamCaFile`; from that file and inherited ones only `CERTIFICATE` blocks,
+  never a key; macOS roots: `cert.pem`, keychain and Node's
   bundled roots, each once, minus roots the keychain denies), session bundles
   `bundles/<generation>/<session>-<hash>.pem`, the CA alone next to them
   (`caOnly()`, for `curl.exe`), `renew()`.

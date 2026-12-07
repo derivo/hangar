@@ -8,6 +8,7 @@ All notable changes to this project. Format based on
 
 ### Security
 
+- Proxy bay: a CA file a watched session inherits (for example `SSL_CERT_FILE`) or the setting `upstreamCaFile` names is copied into the session bundle or `upstream.pem` with its certificates only; a private key in the same file is no longer copied. The proxy password is compared in constant time.
 - Dependabot alert 10 (GHSA-cf2h-pxjq-68xw, quadratic compile time for long wildcard patterns): `minimatch` 11.0.5 is now 11.0.7 via the override in `pnpm-workspace.yaml` (only build tools pull it in).
 - Dependabot alerts 12, 13, 14 and 23: `cross-spawn` 7.0.6 is now 7.1.0 (GHSA-ghv9-86vm-4v8m, command injection on Windows; via eslint, electron-builder and the MCP SDK), `minimatch` 11.0.7 is now 11.0.8 (GHSA-c859-jr93-m5j4), `tar` 7.5.22 is now 7.5.24 (GHSA-ph3c-p786-j4rp; via node-gyp and electron-builder), all through overrides in `pnpm-workspace.yaml`; `ws` is now `^8.23.0` in relay, relay server and server (GHSA-37g9-w4hg-h9qr, memory exhaustion through unbounded pong responses). The 18 remaining `tar` alerts need tar 8: node-gyp pipes into `tar.extract()` as a Node stream, which tar 8 removed, and neither node-gyp (latest 13.1.0) nor electron-builder declares tar 8 yet (details: `docs/reviews/2026-12-05-deps-security.md`).
 
@@ -24,6 +25,7 @@ All notable changes to this project. Format based on
 
 ### Fixed
 
+- Proxy bay (final review of ADR 0049, step 7): the HAR export fills `redirectURL` of redirects from their `Location` header; the detail of a request that is no longer stored says so instead of keeping the old content and "Copy as curl"; on Windows a watched session keeps inherited CA variables written in another case (for example `ssl_cert_file`) in its bundle; a shell start that was still waiting when the proxy bay stopped no longer starts mitmproxy again.
 - Keys typed into an agent session while its shell starts are no longer lost: a watched session waits for `proxy.env`, a session with passwords for `secret.resolve`, and input of that wait (up to 65 536 characters, `PENDING_INPUT_LIMIT`; input beyond is dropped) reaches the shell in order once the shell first prints (at the latest after 0.5 s, `HELD_INPUT_MS`): a Ctrl+C written into the brand-new shell could kill it before it set up its signal handling. If the start fails (`Shell not started`), a restart supersedes it or Hangar shuts down, the waiting input is dropped.
 
 ## [0.9.3] - 2026-11-30
