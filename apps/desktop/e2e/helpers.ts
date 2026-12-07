@@ -88,6 +88,8 @@ export interface LaunchOptions {
    * seeds exactly these bays, `[]` an empty sidebar.
    */
   seedBays?: boolean | string[];
+  /** Extra command line arguments for the app (e.g. `-AppleShowScrollBars Always`). */
+  args?: string[];
 }
 
 /** Ids of the valid bays in `dirs`. */
@@ -131,7 +133,9 @@ export async function launch(options: LaunchOptions = {}) {
   if (options.seedBays !== false)
     seedBays(userData, Array.isArray(options.seedBays) ? options.seedBays : bayIds(bayDirs));
   const app = await _electron.launch({
-    ...(packaged ? { executablePath: packaged } : { args: [join(__dirname, '..')] }),
+    ...(packaged
+      ? { executablePath: packaged, args: options.args ?? [] }
+      : { args: [join(__dirname, '..'), ...(options.args ?? [])] }),
     env: {
       ...(process.env as Record<string, string>),
       HANGAR_USER_DATA: userData,

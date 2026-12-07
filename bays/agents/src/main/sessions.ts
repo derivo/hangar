@@ -559,6 +559,7 @@ export class SessionManager {
     const live = this.live.get(id);
     if (!live) return;
     live.size = { cols: Math.max(2, cols), rows: Math.max(1, rows) };
+    debug(`session ${id}: resize ${live.size.cols}x${live.size.rows}`);
     live.pty?.resize(live.size.cols, live.size.rows);
   }
 

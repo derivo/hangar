@@ -25,6 +25,7 @@ All notable changes to this project. Format based on
 
 ### Fixed
 
+- A new agent session no longer sends its shell a too small size first: xterm's default 80 × 24 overflowed the field before the first fit, and with scroll bars that take room (macOS "always") the fit measured 2 columns and 1 row too few. The shell's redraw for the second size could draw its prompt over the last output line (seen as a flaky `project-overview.spec.ts` on CI). The terminal's host now clips its content.
 - Proxy bay (final review of ADR 0049, step 7): the HAR export fills `redirectURL` of redirects from their `Location` header; the detail of a request that is no longer stored says so instead of keeping the old content and "Copy as curl"; on Windows a watched session keeps inherited CA variables written in another case (for example `ssl_cert_file`) in its bundle; a shell start that was still waiting when the proxy bay stopped no longer starts mitmproxy again.
 - Keys typed into an agent session while its shell starts are no longer lost: a watched session waits for `proxy.env`, a session with passwords for `secret.resolve`, and input of that wait (up to 65 536 characters, `PENDING_INPUT_LIMIT`; input beyond is dropped) reaches the shell in order once the shell first prints (at the latest after 0.5 s, `HELD_INPUT_MS`): a Ctrl+C written into the brand-new shell could kill it before it set up its signal handling. If the start fails (`Shell not started`), a restart supersedes it or Hangar shuts down, the waiting input is dropped.
 

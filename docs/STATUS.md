@@ -142,6 +142,21 @@ manual step is needed. pnpm reports ignored build scripts of
     cause: the resize after the reconnect makes the shell redraw its prompt over the
     output line. Since 2026-11-18 `shellPid` reads the pid from a file the shell
     writes, not from the screen; not yet confirmed by several CI runs.
+  - `project-overview.spec.ts:15` passed only on retry in 5 of 23 macOS runs of
+    2026-12-05: `echo x > x.txt && echo writ''ten` followed directly by the next
+    prompt, `written` gone. A pty trace on CI (branch `diag/overview-flake`, run
+    47634278366, 40 repeats) showed the shell printed `written` every time; a new
+    pane sent 72 × 19, then 74 × 20, and the test failed exactly when 74 × 20 reached
+    the shell after the command ran (5 of 5 failures, 35 of 35 passes before it):
+    the readline prompt was drawn for 72 columns, xterm already had 74, and
+    readline's redraw for the new size moved one line up over `written`. Cause of
+    the first size: xterm's default 80 × 24 overflowed the field before the first
+    fit, and the runner's room-taking scroll bars made the fit 2 columns and 1 row
+    too small. Since 2026-12-06 `.terminal-host` clips its content
+    (`bays/agents/src/ui/styles.css`); the same 40 repeats on CI (run 47635603215)
+    passed 40 of 40 with only 74 × 20 sent. `grid.spec.ts` ("a new session sends
+    its shell the size of its field only") checks it with macOS scroll bars set to
+    "always".
   - `local-server.spec.ts:307` (workspaces move into the local server) failed 2 of 5
     local runs (2026-11-12): on quit `Host.stop()` closes the server connections
     before the bay views, and the feeds UI did not catch the "Not connected" of its

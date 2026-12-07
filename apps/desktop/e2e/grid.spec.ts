@@ -179,3 +179,46 @@ test('a smaller window shrinks the fields instead of scrolling, down to 30 × 4 
     await app.close();
   }
 });
+
+test('a new session sends its shell the size of its field only, no size from before the first fit', async () => {
+  const repo = createRepo('firstfit');
+  // Scroll bars that take room (macOS "always", as on CI): the terminal's default 80 × 24
+  // overflowing its field made a scroll bar appear, so the first fit measured 2 columns and
+  // 1 row too few; the shell's redraw for the second size could then draw over its output.
+  const { app, shell } = await launch({
+    bayDirs: [repoBays],
+    env: agentsEnv(),
+    args: ['-AppleShowScrollBars', 'Always'],
+  });
+  const resizes: string[] = [];
+  let partial = '';
+  // A chunk may end inside a line: only complete lines count.
+  app.process().stderr?.on('data', (chunk: Buffer) => {
+    const lines = (partial + String(chunk)).split('\n');
+    partial = lines.pop()!;
+    for (const line of lines) {
+      const m = /\[agents\] session \S+: resize (\d+x\d+)$/.exec(line);
+      if (m) resizes.push(m[1]!);
+    }
+  });
+  try {
+    // A field smaller than 80 × 24 characters, as in the CI window.
+    await app.evaluate(({ BrowserWindow }) =>
+      BrowserWindow.getAllWindows()[0]!.setContentSize(1024, 642),
+    );
+    await shell.getByRole('button', { name: 'Agents' }).click();
+    const bay = await bayPage(app, 'agents/dist/ui');
+    await mockFolderPicker(app, repo);
+    await bay.getByRole('button', { name: 'Projekt hinzufügen' }).click();
+    await bay.getByRole('button', { name: 'Neue Session in firstfit' }).click();
+    await expect(field(bay, 1).locator('.xterm-rows')).toContainText('$');
+    // The field holds fewer rows than xterm's default 24, so the default would overflow it.
+    const rows = await field(bay, 1).locator('.xterm-rows > div').count();
+    expect(rows).toBeLessThan(24);
+    // The fit that set the terminal's rows also sent them: wait until that size arrived.
+    await expect.poll(() => resizes.at(-1)?.split('x')[1]).toBe(String(rows));
+    expect(new Set(resizes).size, `sizes sent: ${resizes.join(', ')}`).toBe(1);
+  } finally {
+    await app.close();
+  }
+});
