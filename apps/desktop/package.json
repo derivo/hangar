@@ -1,7 +1,7 @@
 {
   "name": "@hangar/desktop",
   "productName": "Hangar",
-  "version": "0.9.3",
+  "version": "0.9.4",
   "private": true,
   "description": "Hangar desktop app",
   "author": "Derivo",

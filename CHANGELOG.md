@@ -6,6 +6,8 @@ All notable changes to this project. Format based on
 
 ## [Unreleased]
 
+## [0.9.4] - 2026-12-07
+
 ### Security
 
 - Proxy bay: a CA file a watched session inherits (for example `SSL_CERT_FILE`) or the setting `upstreamCaFile` names is copied into the session bundle or `upstream.pem` with its certificates only; a private key in the same file is no longer copied. The proxy password is compared in constant time.
@@ -28,6 +30,10 @@ All notable changes to this project. Format based on
 - A new agent session no longer sends its shell a too small size first: xterm's default 80 × 24 overflowed the field before the first fit, and with scroll bars that take room (macOS "always") the fit measured 2 columns and 1 row too few. The shell's redraw for the second size could draw its prompt over the last output line (seen as a flaky `project-overview.spec.ts` on CI). The terminal's host now clips its content.
 - Proxy bay (final review of ADR 0049, step 7): the HAR export fills `redirectURL` of redirects from their `Location` header; the detail of a request that is no longer stored says so instead of keeping the old content and "Copy as curl"; on Windows a watched session keeps inherited CA variables written in another case (for example `ssl_cert_file`) in its bundle; a shell start that was still waiting when the proxy bay stopped no longer starts mitmproxy again.
 - Keys typed into an agent session while its shell starts are no longer lost: a watched session waits for `proxy.env`, a session with passwords for `secret.resolve`, and input of that wait (up to 65 536 characters, `PENDING_INPUT_LIMIT`; input beyond is dropped) reaches the shell in order once the shell first prints (at the latest after 0.5 s, `HELD_INPUT_MS`): a Ctrl+C written into the brand-new shell could kill it before it set up its signal handling. If the start fails (`Shell not started`), a restart supersedes it or Hangar shuts down, the waiting input is dropped.
+
+### Known limitations
+
+- Proxy bay: roadmap step 8 (hardening) is still open, including four security-relevant findings of the final review: URLs in headers that are not secret by name (`Location`, `Referer`) keep `?token=…` and user info (#16), and mitmproxy's error text reaches events unredacted (#17); "Copy as curl" quotes for POSIX shells only, so a URL with `&` pasted into `cmd.exe` runs a second command (#1); on Windows the CA folder gets no restrictive DACL, so other users may read the CA key if the data folder is readable for them (#15). Details and order: [docs/roadmap.md](docs/roadmap.md), step 8.
 
 ## [0.9.3] - 2026-11-30
 
