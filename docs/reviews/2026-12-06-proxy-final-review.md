@@ -60,6 +60,8 @@ mitmdump.
 
 ## Proposed plans for the open findings
 
+Taken over as roadmap step 8 "Hardening" (decided 2026-12-07), order A, D, B, C.
+
 - **A – addon hardening** (findings 2, 3, 5, 6, 9, 16, 17): count fragments as well as bytes and
   keep the sum incrementally; decide whether HTTP/2 and 3 requests without a length are streamed
   whatever the method; roll back a listener on any failed `settle()`; bound replies awaited and

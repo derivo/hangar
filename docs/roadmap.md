@@ -1143,8 +1143,7 @@ they are. Notes:
 - `docs/bay-development.md` already listed `onBaysStarted` and has no bay list;
   `bays/agents/CLAUDE.md` already described watching traffic and `session.info`.
 - Codex review of the whole proxy feature (first pass) and a security pass (second):
-  small confirmed bugs fixed test-first in this step; larger ones are listed in the
-  review record as open items with a proposed plan, not fixed here.
+  small confirmed bugs fixed test-first in this step; the larger ones are step 8.
 - Manual checks of step 6 as far as automatable: a HAR from an E2E run (real mitmdump and
   the fake engine) validated against the HAR 1.2 schema and semantic checks; axe light
   and dark on every proxy view; Windows and Linux CI run the proxy bay's unit and engine
@@ -1158,6 +1157,58 @@ Plan:
 packages, STATUS, CHANGELOG "Unreleased", ADR 0049 to "accepted". Codex review
 of the whole diff with `--sandbox read-only`, record in `docs/reviews/`;
 second pass because TLS interception and secrets are involved.
+
+### Step 8 – Hardening (open)
+
+The twelve confirmed findings of the final review that need more than a small fix
+(`docs/reviews/2026-12-06-proxy-final-review.md`, numbers as there), decided 2026-12-07 as
+their own step. **Security** marks a finding that can leak a secret or key or run a
+command. Order: A, then D, then B and C. Each fix starts with a red test; changes to the
+addon with an integration test against a real mitmdump 12.3.1.
+
+**A – addon hardening** (`src/addon/hangar_proxy.py`, `protocol.ts`)
+
+- #16 **Security**: URLs inside headers that are not secret by name (`Location`, `Referer`)
+  keep `?token=…` and user info in events, store, detail, curl and HAR (also `redirectURL`).
+  Redact URL-valued headers like the request URL, relative redirect targets included.
+- #17 **Security**: `flow.error` passes mitmproxy's message unredacted; a parser error
+  quotes the broken header line (`Invalid header line: b'Set-Cookie …'`). Send a category
+  instead of raw protocol text.
+- #2: empty WebSocket fragments bypass the 16 MB limit (one `frame_buf` entry each, payload
+  bytes 0; the sum is quadratic). Count fragments too and keep the sum incrementally.
+- #3: HTTP/2 and 3 request bodies without `Content-Length` are buffered whole for `GET`,
+  `HEAD` and `OPTIONS`. Decide whether such requests are streamed whatever the method.
+- #5: a `listen` whose `settle()` times out keeps mode and credentials while the bay forgets
+  the port. Roll back on any failed settle.
+- #6: commands awaiting a reply and commands read by the addon are not bounded. Bound both
+  (low priority: only the bay sends commands).
+- #9: failed flows carry no byte counts, so session counters miss their bytes. Send the
+  counts once with the end of a failed flow (WebSockets: `websocket_end` follows, no double
+  count).
+
+**D – Windows**
+
+- #1 **Security**: "Copy as curl" quotes for POSIX shells only; pasted into `cmd.exe`, a URL
+  with `&` runs a second command. Quote for the platform's shell or name it a POSIX command.
+- #15 **Security**: `mkdir(mode)` and `chmod` set no DACL on Windows, so a data folder other
+  users may read keeps the CA key readable for them. Set a restrictive DACL on the CA folder
+  before mitmdump writes the key (check the effective DACL of a real installation first).
+
+**B – store and HAR** (`store.ts`, `har.ts`)
+
+- #8: unfinished SSE events keep one array entry per chunk; only payload bytes count against
+  the 1 MB budget. Merge small pending chunks or count their overhead.
+- #10: HAR exports compressed bodies as sent; HAR 1.2 expects decoded content. Decode `gzip`,
+  `deflate` and `br` with a size bound; keep cut or undecodable bodies as sent and say so.
+
+**C – lifecycle** (`index.ts`)
+
+- #13: a CA renewal running at `deactivate` restarts the engine afterwards; the generation
+  check of step 7 guards only new binds. `deactivate` waits for renewal and cached rebinds,
+  and none of them starts the engine of a deactivated bay.
+
+**Acceptance criteria:** per finding a test that failed before the fix (named after the
+finding); the review record gets the handling of each; a Codex pass over the changes.
 
 ## Outside this roadmap
 

@@ -571,8 +571,9 @@ after a cold start`: a stored watched session restores with proxy variables
   `docs/reviews/2026-12-06-proxy-final-review.md`: 18 findings, 6 fixed test-first (tests
   named "review 2026-12-06" in `index.test.ts`, `App.test.tsx`, `ca.test.ts` and the agent
   bay's `sessions.test.ts`; the timing-safe password check through
-  `engine.integration.test.ts`), 12 open in four proposed plans (addon hardening, store and
-  HAR, lifecycle, Windows). HAR: two exports from E2E runs on macOS (real mitmdump 12.3.1
+  `engine.integration.test.ts`), 12 open: roadmap step 8 "Hardening" (plans A addon, D
+  Windows, B store and HAR, C lifecycle; four of them security-relevant). Steps 1–7 are
+  done, step 8 is open. HAR: two exports from E2E runs on macOS (real mitmdump 12.3.1
   and the fake engine, 1 and 10 entries) valid against the HAR 1.2 schema (`har-validator`
   5.1.5) and own checks; `httpVersion` is empty. axe-core light and dark 0 violations on
   every proxy view (the specs plus a temporary scan of the install hint, the paused view and

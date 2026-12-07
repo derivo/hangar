@@ -1,7 +1,8 @@
 # ADR 0049 – Proxy bay: watch what agent sessions send and receive
 
 Status: accepted 2026-12-06 (built in steps 2–6, final review in step 7:
-[reviews/2026-12-06-proxy-final-review.md](../reviews/2026-12-06-proxy-final-review.md));
+[reviews/2026-12-06-proxy-final-review.md](../reviews/2026-12-06-proxy-final-review.md);
+its larger open findings are roadmap step 8, "Hardening");
 proposed 2026-11-23, revised after the Codex review
 ([reviews/2026-11-23-traffic-bay-plan.md](../reviews/2026-11-23-traffic-bay-plan.md)).
 The built bay differs from the plan in a few points, see "Deviations from the plan"

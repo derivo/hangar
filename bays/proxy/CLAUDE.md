@@ -2,8 +2,8 @@
 
 Purpose: runs mitmproxy (`mitmdump`) as a local intercepting proxy for watched
 agent sessions and shows their traffic per project and session (ADR 0049,
-steps in `docs/roadmap.md`, "Proxy bay"). Complete (ADR 0049 accepted
-2026-12-06): the engine (step 2), watched sessions through it (step 3), the flow
+steps in `docs/roadmap.md`, "Proxy bay"). Steps 1–7 done (ADR 0049 accepted
+2026-12-06), step 8 (hardening, the open findings of the final review) open: the engine (step 2), watched sessions through it (step 3), the flow
 store with `flow.list` and `flow.get` for agents (step 4), the flow view (step 5),
 HAR export, pass-through and CA renewal (step 6); final review in step 7
 (`docs/reviews/2026-12-06-proxy-final-review.md`).
