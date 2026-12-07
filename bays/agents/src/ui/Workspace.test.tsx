@@ -24,7 +24,10 @@ beforeEach(() => {
   vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockReturnValue(700);
 });
 
-afterEach(() => vi.restoreAllMocks());
+afterEach(() => {
+  vi.restoreAllMocks();
+  localStorage.clear();
+});
 
 const noop = () => {};
 
@@ -75,5 +78,37 @@ describe('Workspace', () => {
     );
     await userEvent.dblClick(screen.getByRole('button', { name: 'Feld hinzufügen' }));
     expect(onAddField).toHaveBeenCalledTimes(1);
+  });
+
+  it('counts collapsed headers, so more fields fit, and lays out again on a toggle', () => {
+    cell = { width: 7.8, height: 17 };
+    vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockReturnValue(900);
+    render(
+      <Workspace
+        state={{ projects: [], sessions: [] } as never}
+        grid={{ fields: [null, null], focus: 0 }}
+        api={{} as never}
+        terminals={{} as never}
+        run={async () => {}}
+        onFocusField={noop}
+        onAddField={noop}
+        onCloseField={noop}
+        undocked={[]}
+        onUndock={noop}
+        onBringBack={noop}
+      />,
+    );
+    // Expanded: one row of two fields (16 rows of 17 px + 280 px header > 450 px).
+    const add = screen.getByRole('button', { name: 'Feld hinzufügen' });
+    expect(add).toHaveAttribute('aria-disabled', 'true');
+
+    localStorage.setItem('headerCollapsed', '1');
+    act(() => window.dispatchEvent(new StorageEvent('storage', { key: 'headerCollapsed' })));
+    expect(add).toHaveAttribute('aria-disabled', 'false');
+    expect(document.querySelector('.grid')).toHaveAttribute('data-min-height', '430');
+
+    localStorage.removeItem('headerCollapsed');
+    act(() => window.dispatchEvent(new StorageEvent('storage', { key: 'headerCollapsed' })));
+    expect(add).toHaveAttribute('aria-disabled', 'true');
   });
 });
