@@ -117,7 +117,7 @@ export function Detail({
     setCopied(f.id);
   };
 
-  const shown = id && flow?.id === id ? flow : undefined;
+  const shown = id && flow?.id === id && !missing ? flow : undefined;
   useEffect(() => {
     if (!opened || handled.current === opened) return;
     // The selection moved on before the detail came: the request is dropped.

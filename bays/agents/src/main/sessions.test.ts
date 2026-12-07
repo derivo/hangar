@@ -21,6 +21,7 @@ import {
   SessionManager,
   trimScrollback,
   validateEnv,
+  inheritedCa,
   withCliPath,
   withProxy,
   type ManagerDeps,
@@ -966,6 +967,21 @@ describe('withCliPath', () => {
   it('on Windows merges PATH regardless of case into exactly one entry', () => {
     const env = withCliPath({ Path: 'C:\\Windows', HOME: 'h' }, 'C:\\Hangar\\bin', 'win32');
     expect(env).toEqual({ HOME: 'h', PATH: 'C:\\Hangar\\bin;C:\\Windows' });
+  });
+});
+
+describe('inheritedCa (ADR 0049, review 2026-12-06)', () => {
+  it('reads the CA variables by exact name, on Windows in any spelling (the last wins)', () => {
+    const env = {
+      ssl_cert_file: 'C:\\corp.pem',
+      NODE_EXTRA_CA_CERTS: 'a',
+      Node_Extra_Ca_Certs: 'b',
+    };
+    expect(inheritedCa(env, 'darwin')).toEqual({ NODE_EXTRA_CA_CERTS: 'a' });
+    expect(inheritedCa(env, 'win32')).toEqual({
+      NODE_EXTRA_CA_CERTS: 'b',
+      SSL_CERT_FILE: 'C:\\corp.pem',
+    });
   });
 });
 

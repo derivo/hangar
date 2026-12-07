@@ -136,6 +136,19 @@ describe('dev.hangar.proxy', () => {
     expect(engine.stop).toHaveBeenCalledTimes(1);
   });
 
+  it('does not bind for a proxy.env call still picking its port at deactivate (review 2026-12-06)', async () => {
+    let picked = (_port: number) => {};
+    const pickPort = vi.fn(() => new Promise<number>((r) => (picked = r)));
+    const { bay, ctx, engine } = setup({ pickPort });
+    await bay.activate(ctx);
+    const pending = proxyEnv(ctx, { sessionId: 's1', inherited: {} });
+    await vi.waitFor(() => expect(pickPort).toHaveBeenCalled());
+    await bay.deactivate?.();
+    picked(50_001);
+    await expect(pending).rejects.toThrow('Proxy bay stopped');
+    expect(engine.listen).not.toHaveBeenCalled();
+  });
+
   it('builds a real engine by default that starts only on demand', async () => {
     const bay = createProxyBay();
     const { ctx, call } = fakeContext();
@@ -959,6 +972,32 @@ describe('flows (ADR 0049, step 4)', () => {
       text: 'data: a\n\ndata: b\n\n',
     });
     expect(bin!._hangar.truncated).toEqual({ up: true, down: false });
+    // A redirect names its target in `redirectURL` (review 2026-12-06).
+    emit({
+      type: 'flow.request',
+      id: 'moved',
+      port: ports.s1,
+      time: T0 / 1000 + 3,
+      method: 'GET',
+      url: 'https://example.com/old',
+      headers: [],
+      body: null,
+      truncated: false,
+      encoding: null,
+    });
+    emit({
+      type: 'flow.response',
+      id: 'moved',
+      status: 302,
+      headers: [['Location', 'https://example.com/new']],
+      body: null,
+      truncated: false,
+      encoding: null,
+    });
+    const [moved] = ((await invoke('export', { ids: ['moved'] })) as Har).log.entries as {
+      response: { redirectURL: string };
+    }[];
+    expect(moved!.response.redirectURL).toBe('https://example.com/new');
     // Only the UI exports: agents have no such function.
     expect(invoke).toBeDefined();
   });

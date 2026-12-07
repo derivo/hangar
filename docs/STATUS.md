@@ -580,9 +580,23 @@ after a cold start`: a stored watched session restores with proxy variables
   new generation path, old bundle unchanged, `staleCa` until the next answer, stopped
   engine not started), `App.test.tsx`. Direct connections of `codex exec` during an
   outage and with an untrusted CA: ADR 0049, threat model (observed outside Hangar with
-  the same variables). **Manual, not done:** open an exported HAR in a browser's network
-  panel (Chrome DevTools: Network → Import HAR); a screen reader by hand; Windows and
-  Linux.
+  the same variables). Manual checks: see step 7 below.
+- **Proxy bay, documentation and final review** (ADR 0049 accepted, step 7, 2026-12-06):
+  Codex review of the whole feature plus a security pass,
+  `docs/reviews/2026-12-06-proxy-final-review.md`: 18 findings, 6 fixed test-first (tests
+  named "review 2026-12-06" in `index.test.ts`, `App.test.tsx`, `ca.test.ts` and the agent
+  bay's `sessions.test.ts`; the timing-safe password check through
+  `engine.integration.test.ts`), 12 open: roadmap step 8 "Hardening" (plans A addon, D
+  Windows, B store and HAR, C lifecycle; four of them security-relevant). Steps 1–7 are
+  done, step 8 is open. HAR: two exports from E2E runs on macOS (real mitmdump 12.3.1
+  and the fake engine, 1 and 10 entries) valid against the HAR 1.2 schema (`har-validator`
+  5.1.5) and own checks; `httpVersion` is empty. axe-core light and dark 0 violations on
+  every proxy view (the specs plus a temporary scan of the install hint, the paused view and
+  every detail tab of seven kinds of rows). Windows and Linux CI run the proxy bay's unit
+  and engine integration tests (real mitmdump) and the packaged addon check, but no proxy
+  E2E spec (E2E runs on macOS only). **Manual, not done:** importing a HAR into a browser's
+  network panel (Chrome DevTools: Network → Import HAR); a VoiceOver pass; the E2E specs on
+  Windows and Linux.
 - **Server in operation, phase 12** (ADR 0029): `pnpm test:container` builds the
   production image and checks with Docker Desktop (Linux arm64): runs as uid
   1000, `/data` with mode 700, health check `healthy`, agent bay loaded, no
@@ -799,6 +813,15 @@ after a cold start`: a stored watched session restores with proxy variables
   collapsed and shrink when expanded, second session collapsed, back after
   restart, axe light and dark 0 findings both states; `a11y.spec.ts` 200 % zoom
   keeps the collapsed first row in the viewport.
+- **Grid counts collapsed headers** (2026-12-06): `Workspace.tsx` takes
+  `CHROME_COLLAPSED` (158 px instead of 280 px; header measured 184.5 px
+  expanded, 62 px collapsed at minimum width) while `headerCollapsed` is set, so
+  a 1728 × 1080 window holds four fields of 60 × 16 instead of two. Unit:
+  `Workspace.test.tsx` "counts collapsed headers" (toggle via `storage` event lays
+  out anew). E2E `header-collapse.spec.ts` "collapsed headers leave room": four
+  fields in two rows, a field of the collapsed minimum size holds 60 × 16
+  (`stty size`), axe light and dark 0 findings, expanding raises the minimum
+  again. Review: `docs/reviews/2026-12-06-agents-grid-collapsed-header.md`.
 - **Fixed tree header and counts** (2026-11-07): "Add project" stays at the
   top and the session counts at the bottom while the projects scroll; Tab and
   Shift+Tab scroll the focus clear of both (`scroll-padding-block`, WCAG

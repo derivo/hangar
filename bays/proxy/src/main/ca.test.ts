@@ -47,14 +47,29 @@ describe('Ca', () => {
   it('writes the upstream roots with the extra CA file', () => {
     const { dataDir, ca } = setup();
     const company = join(dataDir, 'company.pem');
-    writeFileSync(company, 'COMPANY');
+    const cert = '-----BEGIN CERTIFICATE-----\nCOMPANY\n-----END CERTIFICATE-----';
+    writeFileSync(company, cert);
     expect(readFileSync(ca.upstream(''), 'utf8')).toBe(ROOTS);
     const path = ca.upstream(company);
     expect(path).toBe(join(dataDir, 'upstream.pem'));
-    expect(readFileSync(path, 'utf8')).toBe(`${ROOTS}COMPANY\n`);
+    expect(readFileSync(path, 'utf8')).toBe(`${ROOTS}${cert}\n`);
     expect(() => ca.upstream(join(dataDir, 'missing.pem'))).toThrow(
       /upstreamCaFile .*missing\.pem/,
     );
+  });
+
+  it('copies only certificates from inherited and upstream files, never a private key (review 2026-12-06)', () => {
+    const { dataDir, ca, engineStarted } = setup();
+    ca.prepare();
+    engineStarted();
+    const cert = '-----BEGIN CERTIFICATE-----\nCOMPANY\n-----END CERTIFICATE-----';
+    // Built from parts: a key marker in the source trips secret scanners.
+    const key = ['BEGIN', 'END'].map((w) => `-----${w} ${'PRIVATE'} KEY-----`);
+    const both = join(dataDir, 'both.pem');
+    writeFileSync(both, `${cert}\n${key[0]}\nSECRET\n${key[1]}\n`);
+    const bundle = readFileSync(ca.bundle('s1', { SSL_CERT_FILE: both }), 'utf8');
+    expect(bundle).toBe(`${ROOTS}${cert}\n${CA}`);
+    expect(readFileSync(ca.upstream(both), 'utf8')).toBe(`${ROOTS}${cert}\n`);
   });
 
   it('builds a bundle from the roots, the inherited certificates and the CA', () => {
@@ -62,7 +77,8 @@ describe('Ca', () => {
     ca.prepare();
     engineStarted();
     const extra = join(dataDir, 'extra.pem');
-    writeFileSync(extra, 'EXTRA');
+    const cert = '-----BEGIN CERTIFICATE-----\nEXTRA\n-----END CERTIFICATE-----';
+    writeFileSync(extra, cert);
     const path = ca.bundle('s/1', {
       NODE_EXTRA_CA_CERTS: extra,
       SSL_CERT_FILE: extra,
@@ -70,12 +86,12 @@ describe('Ca', () => {
       HOME: extra,
     });
     expect(path).toMatch(/[/\\]bundles[/\\]1[/\\]s_1-[0-9a-f]{16}\.pem$/);
-    expect(readFileSync(path, 'utf8')).toBe(`${ROOTS}EXTRA\n${CA}`);
+    expect(readFileSync(path, 'utf8')).toBe(`${ROOTS}${cert}\n${CA}`);
     // Same content, same file; other certificates, a new file next to it.
     expect(ca.bundle('s/1', { NODE_EXTRA_CA_CERTS: extra, SSL_CERT_FILE: extra })).toBe(path);
     const other = ca.bundle('s/1', {});
     expect(other).not.toBe(path);
-    expect(readFileSync(path, 'utf8')).toBe(`${ROOTS}EXTRA\n${CA}`);
+    expect(readFileSync(path, 'utf8')).toBe(`${ROOTS}${cert}\n${CA}`);
   });
 
   it('starts a new generation path on renewal and removes the old CA', () => {

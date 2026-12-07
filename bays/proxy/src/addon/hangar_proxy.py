@@ -7,6 +7,7 @@ Supports mitmproxy >=12.3,<13: the WebSocket limit wraps a private method.
 
 import asyncio
 import base64
+import hmac
 import json
 import logging
 import re
@@ -274,7 +275,8 @@ class HangarProxy:
 
     def allowed(self, flow):
         expected = self.creds.get(port_of(flow.client_conn))
-        return expected is not None and flow.request.headers.get("Proxy-Authorization") == expected
+        given = flow.request.headers.get("Proxy-Authorization", "").encode("utf-8", "surrogateescape")
+        return expected is not None and hmac.compare_digest(given, expected.encode())
 
     def deny(self, flow):
         meta(flow)["skip"] = True
