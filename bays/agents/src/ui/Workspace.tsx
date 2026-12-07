@@ -3,7 +3,7 @@ import type { StateView } from '../main/types';
 import type { AgentsApi } from './api';
 import { capacity, layout, type Grid, type Size } from './grid';
 import { sessionName, t } from './messages';
-import { SessionPane, type PaneRequest } from './SessionPane';
+import { SessionPane, useHeaderCollapsed, type PaneRequest } from './SessionPane';
 import type { TerminalRegistry } from './terminals';
 
 /** Smallest terminal a field may get, in characters. */
@@ -17,6 +17,9 @@ const SHRUNK_ROWS = 4;
 // 60 × 16 lets two fields share a 16" laptop screen side by side (ADR 0010).
 // At the minimum width the header wraps to three rows (description, actions, telemetry).
 const CHROME = { width: 60, height: 280 };
+// Collapsed, the header keeps only its first row: 122.5 px less at the minimum width
+// (measured: 184.5 px expanded, 62 px collapsed; e2e/header-collapse.spec.ts checks 60 × 16).
+const CHROME_COLLAPSED = { width: 60, height: 158 };
 // Cell size when the font cannot be measured (tests).
 const FALLBACK_CELL = { width: 8, height: 16 };
 
@@ -43,8 +46,7 @@ export function Workspace({ state, grid, api, terminals, run, ...props }: Props)
   const gridRef = useRef<HTMLDivElement>(null);
   const probeRef = useRef<HTMLSpanElement>(null);
   const [area, setArea] = useState<Size>({ width: 0, height: 0 });
-  const [min, setMin] = useState<Size>({ width: 1, height: 1 });
-  const [floor, setFloor] = useState<Size>({ width: 1, height: 1 });
+  const [cell, setCell] = useState<Size>(FALLBACK_CELL);
   const [gap, setGap] = useState(0);
   const fullId = useId();
 
@@ -55,15 +57,7 @@ export function Workspace({ state, grid, api, terminals, run, ...props }: Props)
     // arrives after the first render; measuring only once kept a fallback font's cell.
     const measure = () => {
       const box = probe.getBoundingClientRect();
-      const cell = box.width > 0 ? box : FALLBACK_CELL;
-      setMin({
-        width: MIN_COLUMNS * cell.width + CHROME.width,
-        height: MIN_ROWS * cell.height + CHROME.height,
-      });
-      setFloor({
-        width: SHRUNK_COLUMNS * cell.width + CHROME.width,
-        height: SHRUNK_ROWS * cell.height + CHROME.height,
-      });
+      setCell(box.width > 0 ? { width: box.width, height: box.height } : FALLBACK_CELL);
       setGap(parseFloat(getComputedStyle(el).columnGap) || 0);
       setArea({ width: el.clientWidth, height: el.clientHeight });
     };
@@ -74,6 +68,13 @@ export function Workspace({ state, grid, api, terminals, run, ...props }: Props)
     return () => observer.disconnect();
   }, []);
 
+  const chrome = useHeaderCollapsed() ? CHROME_COLLAPSED : CHROME;
+  const fieldSize = (columns: number, rows: number): Size => ({
+    width: columns * cell.width + chrome.width,
+    height: rows * cell.height + chrome.height,
+  });
+  const min = fieldSize(MIN_COLUMNS, MIN_ROWS);
+  const floor = fieldSize(SHRUNK_COLUMNS, SHRUNK_ROWS);
   const count = grid.fields.length;
   // Each field brings one gap; the area has one gap fewer than fields.
   const slotArea = { width: area.width + gap, height: area.height + gap };

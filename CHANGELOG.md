@@ -20,6 +20,7 @@ All notable changes to this project. Format based on
 - The proxy bay exports, passes through and renews (ADR 0049, step 6): "Export HAR" saves the shown requests or the selected one as a HAR 1.2 file (headers and URLs redacted as stored, bodies not; the dialog and the file say so). On a failed TLS connection (for example certificate pinning) "Pass through this host" lets connections to that host and port through unread from the next connection; they show as tunnel rows, and the passed hosts are listed in the bay with "Stop passing through". "Renew CA" creates a new proxy CA after a confirmation: shells started afterwards trust it, running watched shells are named with "restart to trust the new CA" until they restart. Texts in German and English.
 - The header above a session's terminal collapses to its first row (description and window controls) with the new button "▴"/"▾" ("Collapse header"/"Expand header") left of the window controls, giving the terminal more rows. One state for all sessions, also in undocked windows, kept in the bay's storage across restarts. An open form for environment variables or a job stays open below the collapsed header.
 - `session.info` of the agent bay also returns `color`, `status`, `agent` and `watchActive` (additive, for the proxy bay).
+- With collapsed session headers the agent bay's grid counts the smaller header, so more fields of 60 × 16 characters fit: on a 16" laptop window four instead of two. Collapsing or expanding lays the grid out anew; "Add field" follows at once.
 
 ### Fixed
 

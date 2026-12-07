@@ -784,6 +784,15 @@ after a cold start`: a stored watched session restores with proxy variables
   collapsed and shrink when expanded, second session collapsed, back after
   restart, axe light and dark 0 findings both states; `a11y.spec.ts` 200 % zoom
   keeps the collapsed first row in the viewport.
+- **Grid counts collapsed headers** (2026-12-06): `Workspace.tsx` takes
+  `CHROME_COLLAPSED` (158 px instead of 280 px; header measured 184.5 px
+  expanded, 62 px collapsed at minimum width) while `headerCollapsed` is set, so
+  a 1728 × 1080 window holds four fields of 60 × 16 instead of two. Unit:
+  `Workspace.test.tsx` "counts collapsed headers" (toggle via `storage` event lays
+  out anew). E2E `header-collapse.spec.ts` "collapsed headers leave room": four
+  fields in two rows, a field of the collapsed minimum size holds 60 × 16
+  (`stty size`), axe light and dark 0 findings, expanding raises the minimum
+  again. Review: `docs/reviews/2026-12-06-agents-grid-collapsed-header.md`.
 - **Fixed tree header and counts** (2026-11-07): "Add project" stays at the
   top and the session counts at the bottom while the projects scroll; Tab and
   Shift+Tab scroll the focus clear of both (`scroll-padding-block`, WCAG
