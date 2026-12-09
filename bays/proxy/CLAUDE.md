@@ -169,7 +169,11 @@ category, never mitmproxy's text: it may quote a header line), `ws.message`,
   log and dumper to stderr and writes through a bounded queue, so a slow bay
   never blocks the proxy (extra lines are dropped and counted).
 - Redaction: `redact_url` handles absolute and relative URLs (query and fragment
-  parameters, user info); it also runs on `Location`, `Content-Location` and `Referer`.
+  parameters, user info, also after `\\` or without slashes; tabs and line breaks dropped
+  as browsers do); it also runs on `Location`, `Content-Location` and `Referer`.
+- Open: `tls.failed` and `tunnel` errors are mitmproxy's text (a broken ClientHello is
+  quoted as hex), and a failed flow counts 0 bytes for a buffered body cut off midway
+  (mitmproxy keeps it in the layer, not on the flow). Review 2026-12-09.
 - The addon runs at most 1 000 commands at once (`MAX_COMMANDS`; more get an error reply);
   a `listen` that fails, also by not settling within 4 s, drops its mode and credentials.
   `HANGAR_PROXY_SETTLE_S` and `HANGAR_PROXY_MAX_COMMANDS` exist for the integration test only.

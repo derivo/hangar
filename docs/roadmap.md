@@ -1171,6 +1171,8 @@ one red test per finding in `engine.integration.test.ts` ("addon hardening with 
 mitmdump", mitmdump 12.3.1) and `protocol.test.ts`; record
 `docs/reviews/2026-12-09-proxy-addon-hardening.md`. #3 decided: such requests are streamed
 whatever the method.
+Open from its Codex pass: A2 (a buffered body cut off midway counts 0 bytes) and A3
+(`tls.failed` and `tunnel` errors keep mitmproxy's text).
 
 - #16 **Security**: URLs inside headers that are not secret by name (`Location`, `Referer`)
   keep `?token=…` and user info in events, store, detail, curl and HAR (also `redirectURL`).

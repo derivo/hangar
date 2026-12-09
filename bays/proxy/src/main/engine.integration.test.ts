@@ -593,6 +593,12 @@ describe.skipIf(missing)(
             Location: '/cb?code=ok&access_token=loc-secret#id_token=frag-secret',
             'Content-Location': 'https://user:pw-secret@example.test/x?api_key=cl-secret',
           });
+        // Spellings browsers parse as user info too (WHATWG: backslash, tab, no slashes).
+        if (req.url === '/redirect-odd')
+          res.writeHead(302, {
+            Location: 'https:\\\\us:bs-secret@example.test/',
+            'Content-Location': 'https:\t//us:tab-secret@example.test/',
+          });
         res.end();
       });
       // WebSocket upstream that only answers the handshake.
@@ -688,6 +694,19 @@ describe.skipIf(missing)(
       ]);
       const all = JSON.stringify(events);
       for (const secret of ['ref-secret', 'loc-secret', 'frag-secret', 'pw-secret', 'cl-secret'])
+        expect(all).not.toContain(secret);
+    });
+
+    it('redacts user info in URLs a browser parses leniently (#16, Codex 2026-12-09)', async () => {
+      await proxied(`http://127.0.0.1:${web}/redirect-odd`, {
+        headers: { Referer: 'https:us:noslash-secret@ref.example/' },
+      });
+      const id = await vi.waitFor(() => own('/redirect-odd')!.id);
+      await vi.waitFor(() =>
+        expect(events).toContainEqual(expect.objectContaining({ type: 'flow.response', id })),
+      );
+      const all = JSON.stringify(events);
+      for (const secret of ['bs-secret', 'tab-secret', 'noslash-secret'])
         expect(all).not.toContain(secret);
     });
 

@@ -359,8 +359,10 @@ instances.
   of `Authorization`, `Cookie`, `Set-Cookie`, `x-api-key` and of names matching
   `token|secret|key|auth`, query and fragment parameters of such names and user info in
   URLs (also inside `Location`, `Content-Location` and `Referer`) read `•••• (n chars)` –
-  the same redaction as in the proxy bay's view. `error` is a category such as
-  `Server disconnected` or `Protocol error`, never mitmproxy's text.
+  the same redaction as in the proxy bay's view. `error` of a request is a category
+  such as `Server disconnected` or `Protocol error`, never mitmproxy's text; failed TLS
+  connections and tunnels still carry mitmproxy's text (open, see
+  `docs/reviews/2026-12-09-proxy-addon-hardening.md`).
 - Bodies are `{ encoding: 'utf8' | 'base64', data }` or `null` (none): `utf8`
   when the bytes decode as UTF-8, else `base64`; compressed bodies stay
   compressed. `messages`: `{ time, direction: 'up' | 'down', kind: 'sse' |

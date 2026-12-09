@@ -117,10 +117,12 @@ def redact_params(params):
 
 def redact_url(url):
     """Masks user info and secret parameters of an absolute or relative URL."""
+    url = re.sub(r"[\t\r\n]", "", url)  # browsers drop these anywhere in a URL (WHATWG)
     head, hashsign, fragment = url.partition("#")
     head, q, query = head.partition("?")
-    # User info sits between "//" and the last "@" before the path.
-    m = re.match(r"(?:[a-z][a-z0-9+.-]*:)?//([^/]*)@", head, re.I)
+    # User info: after the scheme and any slashes or backslashes (browsers accept "https:\\"
+    # and "https:u@h"), up to the last "@" before the path. A path with "@" is masked too.
+    m = re.match(r"(?:[a-z][a-z0-9+.-]*:)?[/\\]*([^/\\]*)@", head, re.I)
     if m:
         head = head[: m.start(1)] + mask(m.group(1)) + head[m.end(1) :]
     # A fragment carries parameters too (tokens of an OAuth redirect).
