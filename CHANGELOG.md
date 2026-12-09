@@ -6,6 +6,14 @@ All notable changes to this project. Format based on
 
 ## [Unreleased]
 
+### Security
+
+- Proxy bay (roadmap step 8, plan A): URLs inside `Location`, `Content-Location` and `Referer` are redacted like the request URL (secret query and fragment parameters, user info; relative redirects included), and a failed flow's error is a category such as "Server disconnected" or "Protocol error" instead of mitmproxy's text, which could quote a header line with a cookie.
+
+### Fixed
+
+- Proxy bay (roadmap step 8, plan A): a WebSocket message of many empty fragments now hits the 16 MB limit (each fragment counts 256 bytes); HTTP/2 and 3 request bodies without a length are streamed for every method, not buffered whole for `GET`, `HEAD` and `OPTIONS`; a listener that does not come up within 4 s is removed again; at most 1 000 commands await a reply in the bay and run at once in the addon; a failed request's streamed or completely sent bytes now count in the session's counters (a buffered body cut off midway still counts 0).
+
 ## [0.9.4] - 2026-12-07
 
 ### Security

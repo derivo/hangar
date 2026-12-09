@@ -1,10 +1,17 @@
 // The engine with a real mitmdump and the addon (ADR 0049, step 2, acceptance criterion 2).
 // Skipped with the reason in its name when mitmdump or openssl is missing; CI installs both.
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawn } from 'node:child_process';
 import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { createServer as createHttpServer, request, type IncomingHttpHeaders } from 'node:http';
 import { createServer as createHttpsServer, get as httpsGet } from 'node:https';
-import { connect, type AddressInfo, type Server, type Socket } from 'node:net';
+import { connect as h2Connect, createSecureServer as createH2Server } from 'node:http2';
+import {
+  connect,
+  createServer as createNetServer,
+  type AddressInfo,
+  type Server,
+  type Socket,
+} from 'node:net';
 import { tmpdir } from 'node:os';
 import { deflateRawSync, gzipSync } from 'node:zlib';
 import { join, resolve } from 'node:path';
@@ -34,8 +41,12 @@ const dir = mkdtempSync(join(tmpdir(), 'hangar-proxy-it-'));
 const file = (name: string) => join(dir, name);
 const openssl = (...args: string[]) => execFileSync('openssl', args, { cwd: dir, stdio: 'pipe' });
 
-/** A test CA and a certificate for 127.0.0.1 signed by it. */
+/** A test CA and a certificate for 127.0.0.1 signed by it (made once per run). */
+let made: { key: Buffer; cert: Buffer } | undefined;
 function certificates() {
+  return (made ??= makeCertificates());
+}
+function makeCertificates() {
   openssl(
     ...['req', '-x509', '-newkey', 'rsa:2048', '-nodes', '-days', '2'],
     ...['-keyout', 'ca.key', '-out', 'ca.pem', '-subj', '/CN=Hangar test CA'],
@@ -535,6 +546,266 @@ describe.skipIf(missing)(
           expect.objectContaining({ type: 'flow.request', port: B, url: 'https://example.com/' }),
         ),
       );
+    }, 30_000);
+  },
+);
+
+/** Starts an engine whose mitmdump gets `env` on top of the test's environment. */
+const engineWith = (ca: Ca, env: Record<string, string>) =>
+  new MitmEngine({
+    ca,
+    addonPath: ADDON,
+    mitmdumpPath: () => '',
+    upstreamCaFile: () => file('ca.pem'),
+    spawn: (command, args) =>
+      spawn(command, args, { stdio: 'pipe', windowsHide: true, env: { ...process.env, ...env } }),
+  });
+
+const canConnect = (port: number) =>
+  new Promise<boolean>((done) => {
+    const socket = connect(port, '127.0.0.1');
+    socket.once('connect', () => (socket.destroy(), done(true)));
+    socket.once('error', () => done(false));
+  });
+
+// Plan A of roadmap step 8 (review 2026-12-06, findings by number).
+describe.skipIf(missing)(
+  `addon hardening with a real mitmdump${missing ? ` (skipped: ${missing})` : ''}`,
+  { shuffle: false },
+  () => {
+    let engine: MitmEngine;
+    let ca: Ca;
+    const events: AddonEvent[] = [];
+    let P: number;
+    let web: number;
+    let raw: number;
+    let h2: number;
+    const servers: Server[] = [];
+    const own = (path: string) =>
+      events.find((e) => e.type === 'flow.request' && e.url.endsWith(path)) as
+        Extract<AddonEvent, { type: 'flow.request' }> | undefined;
+
+    beforeAll(async () => {
+      const tls = certificates();
+      const http = createHttpServer((req, res) => {
+        if (req.url === '/redirect')
+          res.writeHead(302, {
+            Location: '/cb?code=ok&access_token=loc-secret#id_token=frag-secret',
+            'Content-Location': 'https://user:pw-secret@example.test/x?api_key=cl-secret',
+          });
+        // Spellings browsers parse as user info too (WHATWG: backslash, tab, no slashes).
+        if (req.url === '/redirect-odd')
+          res.writeHead(302, {
+            Location: 'https:\\\\us:bs-secret@example.test/',
+            'Content-Location': 'https:\t//us:tab-secret@example.test/',
+          });
+        res.end();
+      });
+      // WebSocket upstream that only answers the handshake.
+      http.on('upgrade', (_req, socket: Socket) => {
+        socket.on('error', () => {});
+        socket.write(
+          'HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n' +
+            'Sec-WebSocket-Accept: s3pPLMBiTxaQ9kYGzzhZRbK+xOo=\r\n\r\n',
+        );
+      });
+      // Raw HTTP/1 upstream: `/bad` answers a broken header line, anything else is dropped
+      // after its body arrived.
+      const rawServer = createNetServer((socket) => {
+        let got = Buffer.alloc(0);
+        socket.on('error', () => {});
+        socket.on('data', (d: Buffer) => {
+          got = Buffer.concat([got, d]);
+          const text = got.toString('latin1');
+          const end = text.indexOf('\r\n\r\n');
+          if (end === -1) return;
+          if (text.startsWith('GET /bad'))
+            return void socket.end(
+              'HTTP/1.1 200 OK\r\nSet-Cookie session=bad-secret\r\nContent-Length: 0\r\n\r\n',
+            );
+          const length = Number(/content-length: *(\d+)/i.exec(text)?.[1] ?? 0);
+          if (got.length >= end + 4 + length) socket.destroy();
+        });
+      });
+      const h2Server = createH2Server(tls, (req, res) => {
+        req.resume();
+        req.on('end', () => res.end('ok'));
+      });
+      servers.push(http, rawServer, h2Server as unknown as Server);
+      [web, raw, h2] = await Promise.all(servers.map(listening));
+      P = await freePort();
+      ca = new Ca(mkdtempSync(join(tmpdir(), 'hangar-proxy-it-data-')));
+      engine = engineWith(ca, {});
+      engine.onEvent((e) => events.push(e));
+      await engine.listen(P, 'pw');
+    }, 60_000);
+
+    afterAll(async () => {
+      await engine?.stop();
+      for (const s of servers) {
+        (s as import('node:http').Server).closeAllConnections?.();
+        s.close();
+      }
+    });
+
+    const proxied = (
+      path: string,
+      init: { method?: string; headers?: object; body?: Buffer } = {},
+    ) =>
+      new Promise<number>((done) => {
+        const req = request(
+          {
+            host: '127.0.0.1',
+            port: P,
+            method: init.method ?? 'GET',
+            path,
+            headers: { 'Proxy-Authorization': basic('pw'), ...init.headers },
+          },
+          (res) => {
+            res.resume();
+            res.on('end', () => done(res.statusCode!));
+          },
+        );
+        req.on('error', () => done(0));
+        req.end(init.body);
+      });
+
+    it('redacts URLs in Location, Content-Location and Referer (#16)', async () => {
+      await proxied(`http://127.0.0.1:${web}/redirect`, {
+        headers: { Referer: 'https://ref.example/p?token=ref-secret&q=1' },
+      });
+      await vi.waitFor(() =>
+        expect(events.find((e) => e.type === 'flow.response' && e.status === 302)).toBeDefined(),
+      );
+      const request = own('/redirect')!;
+      expect(request.headers).toContainEqual([
+        'Referer',
+        'https://ref.example/p?token=•••• (10 chars)&q=1',
+      ]);
+      const response = events.find((e) => e.type === 'flow.response' && e.status === 302);
+      if (response?.type !== 'flow.response') throw new Error('no response');
+      expect(response.headers).toContainEqual([
+        'Location',
+        '/cb?code=ok&access_token=•••• (10 chars)#id_token=•••• (11 chars)',
+      ]);
+      expect(response.headers).toContainEqual([
+        'Content-Location',
+        'https://•••• (14 chars)@example.test/x?api_key=•••• (9 chars)',
+      ]);
+      const all = JSON.stringify(events);
+      for (const secret of ['ref-secret', 'loc-secret', 'frag-secret', 'pw-secret', 'cl-secret'])
+        expect(all).not.toContain(secret);
+    });
+
+    it('redacts user info in URLs a browser parses leniently (#16, Codex 2026-12-09)', async () => {
+      await proxied(`http://127.0.0.1:${web}/redirect-odd`, {
+        headers: { Referer: 'https:us:noslash-secret@ref.example/' },
+      });
+      const id = await vi.waitFor(() => own('/redirect-odd')!.id);
+      await vi.waitFor(() =>
+        expect(events).toContainEqual(expect.objectContaining({ type: 'flow.response', id })),
+      );
+      const all = JSON.stringify(events);
+      for (const secret of ['bs-secret', 'tab-secret', 'noslash-secret'])
+        expect(all).not.toContain(secret);
+    });
+
+    it('sends a category, never protocol text, as the error of a failed flow (#17)', async () => {
+      await proxied(`http://127.0.0.1:${raw}/bad`);
+      const id = await vi.waitFor(() => own('/bad')!.id);
+      await vi.waitFor(() =>
+        expect(events).toContainEqual({ type: 'flow.error', id, error: 'Protocol error' }),
+      );
+      expect(JSON.stringify(events)).not.toContain('bad-secret');
+    });
+
+    it('ends a failed flow once with its byte counts (#9)', async () => {
+      await proxied(`http://127.0.0.1:${raw}/drop`, {
+        method: 'POST',
+        headers: { 'Content-Length': '3000' },
+        body: Buffer.alloc(3000, 'u'),
+      });
+      const id = await vi.waitFor(() => own('/drop')!.id);
+      await vi.waitFor(() =>
+        expect(events).toContainEqual({ type: 'flow.done', id, bytesUp: 3000, bytesDown: 0 }),
+      );
+      const mine = events.filter((e) => 'id' in e && e.id === id).map((e) => e.type);
+      expect(mine).toEqual(['flow.request', 'flow.error', 'flow.done']);
+    });
+
+    it('streams an HTTP/2 GET body without a length instead of buffering it (#3)', async () => {
+      const t = await tunnel(P, `127.0.0.1:${h2}`, 'pw');
+      expect(t.status).toBe(200);
+      const session = h2Connect(`https://127.0.0.1:${h2}`, {
+        createConnection: () =>
+          tlsConnect({
+            socket: t.socket,
+            host: '127.0.0.1',
+            ALPNProtocols: ['h2'],
+            ca: readFileSync(ca.certFile),
+          }),
+      });
+      session.on('error', () => {});
+      const req = session.request({ ':method': 'GET', ':path': '/h2-get' }, { endStream: false });
+      req.write(Buffer.alloc(1000, 'x'));
+      // Seen while the body is still open: mitmproxy did not wait for its end.
+      await vi.waitFor(() => expect(own('/h2-get')).toMatchObject({ method: 'GET', body: null }));
+      const answer = new Promise<string>((done) => {
+        let text = '';
+        req.on('data', (d) => (text += d));
+        req.on('end', () => done(text));
+      });
+      req.end(Buffer.alloc(1000, 'y'));
+      expect(await answer).toBe('ok');
+      const id = own('/h2-get')!.id;
+      await vi.waitFor(() =>
+        expect(events).toContainEqual(
+          expect.objectContaining({ type: 'flow.done', id, bytesUp: 2000 }),
+        ),
+      );
+      session.close();
+    });
+
+    it('ends a WebSocket message of many empty fragments with 1009 (#2)', async () => {
+      const socket = await websocket(P, web, 'pw');
+      socket.on('error', () => {});
+      const before = events.filter((e) => e.type === 'ws.tooLarge').length;
+      // 70 000 empty fragments of one unfinished message: 6 bytes each on the wire.
+      const fragments = [frame(1, Buffer.alloc(0), false)];
+      for (let i = 1; i < 70_000; i++) fragments.push(frame(0, Buffer.alloc(0), false));
+      socket.write(Buffer.concat(fragments));
+      await vi.waitFor(
+        () => expect(events.filter((e) => e.type === 'ws.tooLarge')).toHaveLength(before + 1),
+        { timeout: 20_000 },
+      );
+      socket.destroy();
+    }, 30_000);
+
+    it('rolls back a listener whose bind does not settle (#5)', async () => {
+      const slow = engineWith(ca, { HANGAR_PROXY_SETTLE_S: '0' });
+      const port = await freePort();
+      try {
+        await expect(slow.listen(port, 'pw')).rejects.toThrow('did not settle');
+        // mitmproxy binds and unbinds in the background: give it time to finish both.
+        await new Promise((r) => setTimeout(r, 1000));
+        expect(await canConnect(port)).toBe(false);
+      } finally {
+        await slow.stop();
+      }
+    }, 30_000);
+
+    it('bounds the commands the addon runs at once (#6)', async () => {
+      const busy = engineWith(ca, { HANGAR_PROXY_MAX_COMMANDS: '1' });
+      try {
+        await busy.start();
+        // Each unlisten awaits at least one 10 ms tick; the three lines arrive together.
+        const results = await Promise.allSettled([1, 2, 3].map((p) => busy.unlisten(p)));
+        expect(results.filter((r) => r.status === 'fulfilled')).toHaveLength(1);
+        for (const r of results.filter((r) => r.status === 'rejected'))
+          expect(String(r.reason)).toContain('too many commands');
+      } finally {
+        await busy.stop();
+      }
     }, 30_000);
   },
 );
