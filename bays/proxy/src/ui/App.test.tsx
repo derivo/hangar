@@ -295,6 +295,25 @@ describe('proxy bay UI (roadmap step 5)', () => {
     );
   });
 
+  it('copies the request as curl for cmd.exe on Windows (review finding 1)', async () => {
+    const user = userEvent.setup();
+    const writeText = vi.fn(async () => {});
+    Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true });
+    const platform = vi.spyOn(navigator, 'platform', 'get').mockReturnValue('Win32');
+    try {
+      setup();
+      await user.click(await screen.findByText('api.example.com/f1'));
+      await user.click(
+        await screen.findByRole('button', { name: /Als curl für cmd\.exe kopieren/ }),
+      );
+      expect(writeText).toHaveBeenCalledWith(
+        expect.stringContaining('-H ^"authorization: ^•^•^•^• ^(20 chars^)^"'),
+      );
+    } finally {
+      platform.mockRestore();
+    }
+  });
+
   it('adds live rows, updates open ones and follows the newest', async () => {
     const user = userEvent.setup();
     const { pushFlows } = setup();

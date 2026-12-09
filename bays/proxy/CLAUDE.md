@@ -42,7 +42,8 @@ HAR export, pass-through and CA renewal (step 6); final review in step 7
   (`engine.integration.test.ts`).
 - `src/main/protocol.ts` – JSON lines to and from the addon, request ids, 5 s
   per command, bounded queue (1 000 lines, 8 MB), counted warnings.
-- `src/main/ca.ts` – CA folder (0700, key files 0600), `upstream.pem` (system
+- `src/main/ca.ts` – CA folder (0700, key files 0600; on Windows the whole DACL of the folder
+  and its files replaced by one for the user's SID alone, `icacls /restore` from System32), `upstream.pem` (system
   roots plus `upstreamCaFile`; from that file and inherited ones only `CERTIFICATE` blocks,
   never a key; macOS roots: `cert.pem`, keychain and Node's
   bundled roots, each once, minus roots the keychain denies), session bundles
@@ -50,7 +51,7 @@ HAR export, pass-through and CA renewal (step 6); final review in step 7
   (`caOnly()`, for `curl.exe`), `renew()`.
 - `src/ui/` – the flow view (step 5): `App.tsx` (header with engine and pause,
   sessions by project, filters, virtual table), `Detail.tsx` (tabs), `format.ts`
-  (sizes, times, redaction marks, JSON, curl), `api.ts` (channels), `messages.ts`,
+  (sizes, times, redaction marks, JSON, curl: for `cmd.exe` on Windows, else POSIX), `api.ts` (channels), `messages.ts`,
   `Dialog.tsx` (modal dialog of the export and the renewal).
 
 ## Functions
@@ -188,6 +189,12 @@ Events (stdout): `hello { version }` at start, `flow.request`, `flow.response`
   exists only after the first bind: `proxy.env` binds first, then builds the
   bundle.
 - With a local server the bay runs there (`IN_SERVER`), like the agent bay.
+- Windows, "Copy as curl": each argument is quoted for the C runtime and then every
+  character but a safe set is escaped with `^` (quotes too), so `cmd.exe` sees no quoted part;
+  `%` gets a `^` after it. A body with a line break is left out. Not safe for PowerShell
+  (the label says cmd.exe). Limits: a variable whose name starts with `^` defeats the `%`
+  escape, and with delayed expansion on (`cmd /v:on`) `!NAME!` is expanded (no second
+  command, but a changed argument). Tested for real in Windows CI (`format.test.ts`).
 - Windows: `curl.exe` (schannel) ignores the CA variables; only
   `curl.exe --cacert <ca-only file> --ssl-no-revoke …` works (ADR 0049, step 3).
 - Codex hands MCP servers it starts only the variables in their `env_vars`, so

@@ -77,6 +77,7 @@ const de = {
   bodyWarning:
     'Header sind geschwärzt. Bodies können Secrets enthalten – auch beim Kopieren und Exportieren.',
   copyCurl: 'Als curl kopieren (Header geschwärzt)',
+  copyCurlCmd: 'Als curl für cmd.exe kopieren (Header geschwärzt)',
   copied: 'Kopiert',
   view: 'Ansicht',
   tabs: {
@@ -200,6 +201,7 @@ const en: typeof de = {
   noSelection: 'Select a request to see its details.',
   bodyWarning: 'Headers are redacted. Bodies may contain secrets – also when copied or exported.',
   copyCurl: 'Copy as curl (headers redacted)',
+  copyCurlCmd: 'Copy as curl for cmd.exe (headers redacted)',
   copied: 'Copied',
   view: 'View',
   tabs: {

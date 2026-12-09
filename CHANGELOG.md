@@ -6,6 +6,10 @@ All notable changes to this project. Format based on
 
 ## [Unreleased]
 
+### Security
+
+- Proxy bay on Windows (roadmap step 8, plan D): "Copy as curl" quotes for `cmd.exe` and says so ("Copy as curl for cmd.exe"); a URL, header or body can no longer run a second command there (a body with a line break is left out). The CA folder gets a DACL for the user alone before mitmdump writes its key, also inherited by key files written earlier.
+
 ## [0.9.4] - 2026-12-07
 
 ### Security
