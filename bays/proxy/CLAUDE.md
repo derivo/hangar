@@ -3,7 +3,8 @@
 Purpose: runs mitmproxy (`mitmdump`) as a local intercepting proxy for watched
 agent sessions and shows their traffic per project and session (ADR 0049,
 steps in `docs/roadmap.md`, "Proxy bay"). Steps 1–7 done (ADR 0049 accepted
-2026-12-06), step 8 (hardening, the open findings of the final review) open: the engine (step 2), watched sessions through it (step 3), the flow
+2026-12-06), step 8 (hardening, the open findings of the final review) open, its plan A
+(addon) done: the engine (step 2), watched sessions through it (step 3), the flow
 store with `flow.list` and `flow.get` for agents (step 4), the flow view (step 5),
 HAR export, pass-through and CA renewal (step 6); final review in step 7
 (`docs/reviews/2026-12-06-proxy-final-review.md`).
@@ -41,7 +42,7 @@ HAR export, pass-through and CA renewal (step 6); final review in step 7
   tests use a fake process (`engine.test.ts`) or a real mitmdump
   (`engine.integration.test.ts`).
 - `src/main/protocol.ts` – JSON lines to and from the addon, request ids, 5 s
-  per command, bounded queue (1 000 lines, 8 MB), counted warnings.
+  per command, at most 1 000 commands awaiting a reply, queue up to 8 MB, counted warnings.
 - `src/main/ca.ts` – CA folder (0700, key files 0600), `upstream.pem` (system
   roots plus `upstreamCaFile`; from that file and inherited ones only `CERTIFICATE` blocks,
   never a key; macOS roots: `cert.pem`, keychain and Node's
@@ -107,8 +108,10 @@ answers after the listener is bound or failed.
 
 Events (stdout): `hello { version }` at start, `flow.request`, `flow.response`
 (headers redacted, body base64 up to 1 MB or `null` when streamed),
-`stream.chunk`, `flow.done { bytesUp, bytesDown, closeCode? }`, `flow.error`,
-`ws.message`, `ws.tooLarge`, `tunnel` (pass-through hosts, bytes only),
+`stream.chunk`, `flow.done { bytesUp, bytesDown, closeCode? }` (once per flow, also after
+`flow.error`, except for a WebSocket, which ends with `websocket_end`), `flow.error` (a
+category, never mitmproxy's text: it may quote a header line), `ws.message`,
+`ws.tooLarge` (`buffered`: payload bytes plus 256 per fragment), `tunnel` (pass-through hosts, bytes only),
 `tls.failed`, `dropped { count }`, `warning`. Types: `src/main/protocol.ts`.
 
 ## Pitfalls
@@ -165,6 +168,13 @@ Events (stdout): `hello { version }` at start, `flow.request`, `flow.response`
 - stdout carries only the addon's JSON lines: the addon points mitmproxy's
   log and dumper to stderr and writes through a bounded queue, so a slow bay
   never blocks the proxy (extra lines are dropped and counted).
+- Redaction: `redact_url` handles absolute and relative URLs (query and fragment
+  parameters, user info); it also runs on `Location`, `Content-Location` and `Referer`.
+- The addon runs at most 1 000 commands at once (`MAX_COMMANDS`; more get an error reply);
+  a `listen` that fails, also by not settling within 4 s, drops its mode and credentials.
+  `HANGAR_PROXY_SETTLE_S` and `HANGAR_PROXY_MAX_COMMANDS` exist for the integration test only.
+- HTTP/2 and 3 requests without `Content-Length` are streamed whatever the method;
+  mitmproxy streams only when the body is still open, so a GET without one is unchanged.
 - When stdin ends (the bay is gone) the addon shuts mitmdump down.
 - `unlisten` closes open connections of that listener through
   `proxyserver.connections`; removing the mode alone keeps them.

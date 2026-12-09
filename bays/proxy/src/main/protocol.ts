@@ -78,8 +78,8 @@ interface Pending {
 }
 
 /**
- * Commands with request ids and a 5 s answer limit; the queue in front of a full pipe and
- * an incoming line are bounded (1 000 lines, 8 MB). Broken or unknown lines are counted.
+ * Commands with request ids and a 5 s answer limit; commands awaiting a reply (1 000), the
+ * queue in front of a full pipe (8 MB) and an incoming line (8 MB) are bounded. Broken or unknown lines are counted.
  */
 export class Protocol {
   readonly warnings = { broken: 0, unknown: 0, overflow: 0, dropped: 0 };
@@ -114,10 +114,12 @@ export class Protocol {
     if (this.closed) return Promise.reject(new Error(this.closed));
     const id = this.nextId++;
     const line = `${JSON.stringify({ id, op, ...args })}\n`;
-    if (
-      this.full &&
-      (this.queue.length >= this.maxLines || this.queued + line.length > this.maxBytes)
-    ) {
+    // Queued commands await a reply too: this also bounds the queue by lines.
+    if (this.pending.size >= this.maxLines) {
+      this.warnings.overflow++;
+      return Promise.reject(new Error(`${op}: too many commands awaiting a reply`));
+    }
+    if (this.full && this.queued + line.length > this.maxBytes) {
       this.warnings.overflow++;
       return Promise.reject(new Error(`${op}: command queue is full`));
     }

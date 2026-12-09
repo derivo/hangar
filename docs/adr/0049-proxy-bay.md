@@ -235,7 +235,8 @@ listen_host=127.0.0.1` and without a default listener (`server=false` until
   redacted; the request upstream keeps its headers. Redacted: values of
   `Authorization`, `Proxy-Authorization`, `Cookie`, `Set-Cookie`,
   `x-api-key`, of headers matching `/token|secret|key|auth/i`, of query
-  parameters matching the same pattern, and user info in URLs; shown as
+  and fragment parameters matching the same pattern, and user info in URLs, also in
+  `Location`, `Content-Location` and `Referer` (roadmap step 8); shown as
   `•••• (n chars)`. Bodies are kept up to 1 MB per direction (`truncated`);
   they may contain secrets, which the UI states at the detail view, at "Copy
   as curl" and at the export.

@@ -45,6 +45,24 @@ describe('Protocol', () => {
     expect(protocol.warnings.unknown).toBe(1);
   });
 
+  it('bounds commands awaiting a reply, not only queued ones (#6)', async () => {
+    const { protocol, written } = setup({ maxLines: 2 });
+    const first = [
+      protocol.request('capture', { on: true }),
+      protocol.request('capture', { on: true }),
+    ];
+    await expect(protocol.request('capture', { on: true })).rejects.toThrow(
+      'capture: too many commands awaiting a reply',
+    );
+    expect(written).toHaveLength(2);
+    expect(protocol.warnings.overflow).toBe(1);
+    protocol.receive('{"type":"reply","id":1,"ok":true}\n{"type":"reply","id":2,"ok":true}\n');
+    await Promise.all(first);
+    const later = protocol.request('capture', { on: false });
+    protocol.receive('{"type":"reply","id":4,"ok":true}\n');
+    await expect(later).resolves.toBeUndefined();
+  });
+
   it('joins lines split across chunks and hands events on', () => {
     const { protocol, events } = setup();
     protocol.receive('{"type":"hello","ver');
@@ -82,17 +100,6 @@ describe('Protocol', () => {
     free = true;
     protocol.drain();
     expect(written).toHaveLength(2);
-  });
-
-  it('refuses commands beyond the queue limit by lines', async () => {
-    const { protocol } = setup({ writable: () => false, maxLines: 2 });
-    void protocol.request('capture', { on: true }); // written, pipe now full
-    void protocol.request('capture', { on: true });
-    void protocol.request('capture', { on: true });
-    await expect(protocol.request('capture', { on: true })).rejects.toThrow(
-      'command queue is full',
-    );
-    expect(protocol.warnings.overflow).toBe(1);
   });
 
   it('refuses commands beyond the queue limit by bytes', async () => {
