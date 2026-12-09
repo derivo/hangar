@@ -108,7 +108,13 @@ describe('Ca', () => {
         const sddl = execFileSync(
           'powershell.exe',
           ['-NoProfile', '-Command', `(Get-Acl -LiteralPath '${path}').Sddl`],
-          { encoding: 'utf8' },
+          // pwsh 7's PSModulePath (CI) keeps Windows PowerShell 5.1 from loading Get-Acl.
+          {
+            encoding: 'utf8',
+            env: Object.fromEntries(
+              Object.entries(process.env).filter(([k]) => k.toUpperCase() !== 'PSMODULEPATH'),
+            ),
+          },
         );
         const trustees = [...sddl.matchAll(/\(A;[^;]*;[^;]*;[^;]*;[^;]*;([^)]+)\)/g)].map(
           (m) => m[1],

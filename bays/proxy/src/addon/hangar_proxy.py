@@ -10,6 +10,7 @@ import base64
 import hmac
 import json
 import logging
+import os
 import re
 import sys
 import threading
@@ -28,8 +29,23 @@ WS_LIMIT = 16 * 1024 * 1024
 WS_CLOSE_WAIT = 2  # seconds a peer gets to answer the 1009 close frame
 MAX_LINES = 1000
 MAX_BYTES = 8 * 1024 * 1024
+WS_FRAGMENT_COST = 256  # bytes a fragment counts besides its payload: at most 65 536 per message
+# Test seams (engine.integration.test.ts): how long a listener may take to settle, and how
+# many commands run at once. The bay never sends more than MAX_LINES unanswered ones.
+SETTLE_S = float(os.environ.get("HANGAR_PROXY_SETTLE_S", "4"))  # below the bay's 5 s
+MAX_COMMANDS = int(os.environ.get("HANGAR_PROXY_MAX_COMMANDS", MAX_LINES))
 SECRET = re.compile(r"token|secret|key|auth", re.I)
 SECRET_HEADERS = {"authorization", "proxy-authorization", "cookie", "set-cookie", "x-api-key"}
+URL_HEADERS = {"location", "content-location", "referer"}
+# flow.error carries one of these, never mitmproxy's text: that may quote a header line.
+ERRORS = [
+    (re.compile(r"killed", re.I), "Connection killed"),
+    (re.compile(r"client disconnected|reset by client", re.I), "Client disconnected"),
+    (re.compile(r"server closed|server disconnected|peer closed", re.I), "Server disconnected"),
+    (re.compile(r"body_size_limit", re.I), "Body too large"),
+    (re.compile(r"refused|unreachable|timed out|errno|getaddrinfo", re.I), "Connection failed"),
+    (re.compile(r"tls|ssl|certificate", re.I), "TLS error"),
+]
 SPEC = "regular@127.0.0.1:"
 
 
@@ -82,30 +98,39 @@ def mask(value):
 
 
 def redact_headers(headers):
-    return [
-        [k, mask(v) if k.lower() in SECRET_HEADERS or SECRET.search(k) else v]
-        for k, v in headers.items(multi=True)
-    ]
+    def value(k, v):
+        if k.lower() in SECRET_HEADERS or SECRET.search(k):
+            return mask(v)
+        return redact_url(v) if k.lower() in URL_HEADERS else v
+
+    return [[k, value(k, v)] for k, v in headers.items(multi=True)]
+
+
+def redact_params(params):
+    parts = []
+    for piece in params.split("&"):
+        key, eq, value = piece.partition("=")
+        secret = eq and SECRET.search(unquote_plus(key))
+        parts.append(key + eq + mask(value) if secret else piece)
+    return "&".join(parts)
 
 
 def redact_url(url):
-    scheme, sep, rest = url.partition("://")
-    if not sep:
-        return url
-    authority, slash, path = rest.partition("/")
-    if "@" in authority:
-        user, _, host = authority.rpartition("@")
-        authority = mask(user) + "@" + host
-    path, hashsign, fragment = path.partition("#")
-    path, q, query = path.partition("?")
-    if query:
-        parts = []
-        for piece in query.split("&"):
-            key, eq, value = piece.partition("=")
-            secret = eq and SECRET.search(unquote_plus(key))
-            parts.append(key + eq + mask(value) if secret else piece)
-        query = "&".join(parts)
-    return f"{scheme}://{authority}{slash}{path}{q}{query}{hashsign}{fragment}"
+    """Masks user info and secret parameters of an absolute or relative URL."""
+    url = re.sub(r"[\t\r\n]", "", url)  # browsers drop these anywhere in a URL (WHATWG)
+    head, hashsign, fragment = url.partition("#")
+    head, q, query = head.partition("?")
+    # User info: after the scheme and any slashes or backslashes (browsers accept "https:\\"
+    # and "https:u@h"), up to the last "@" before the path. A path with "@" is masked too.
+    m = re.match(r"(?:[a-z][a-z0-9+.-]*:)?[/\\]*([^/\\]*)@", head, re.I)
+    if m:
+        head = head[: m.start(1)] + mask(m.group(1)) + head[m.end(1) :]
+    # A fragment carries parameters too (tokens of an OAuth redirect).
+    return head + q + redact_params(query) + hashsign + redact_params(fragment)
+
+
+def error_category(message):
+    return next((name for pattern, name in ERRORS if pattern.search(message)), "Protocol error")
 
 
 def encode(data):
@@ -126,9 +151,26 @@ def meta(flow):
 _relay = wsl.WebsocketLayer.relay_messages
 
 
+def _buffered(w):
+    """Payload bytes plus WS_FRAGMENT_COST per fragment of w's unfinished message.
+
+    Finished fragments never change, so only new ones are added: no sum over all of them
+    per event (an attacker's empty fragments would make that quadratic).
+    """
+    buf = w.frame_buf
+    seen = getattr(w, "hangar_seen", None)
+    if seen is None or seen[0] is not buf:
+        seen = [buf, 0, 0]  # frame_buf, finished fragments counted, their cost
+        w.hangar_seen = seen
+    for chunk in buf[seen[1] : -1]:
+        seen[2] += len(chunk) + WS_FRAGMENT_COST
+    seen[1] = len(buf) - 1
+    return seen[2] + len(buf[-1]) + WS_FRAGMENT_COST
+
+
 def _limited_relay(self, event):
     yield from _relay(self, event)
-    size = sum(sum(map(len, w.frame_buf)) for w in (self.client_ws, self.server_ws))
+    size = _buffered(self.client_ws) + _buffered(self.server_ws)
     if size <= WS_LIMIT:
         return
     for w in (self.client_ws, self.server_ws):
@@ -184,6 +226,7 @@ class HangarProxy:
         self.creds = {}  # port -> expected Proxy-Authorization
         self.authed = set()  # client connection ids past an authenticated CONNECT
         self.capture = True
+        self.slots = threading.BoundedSemaphore(MAX_COMMANDS)  # commands read, not yet answered
 
     def load(self, loader):
         for handler in logging.getLogger().handlers:
@@ -207,6 +250,10 @@ class HangarProxy:
             except ValueError:
                 out.put({"type": "warning", "message": "broken command line"}, force=True)
                 continue
+            if not self.slots.acquire(blocking=False):
+                error = "too many commands at once"
+                out.put({"type": "reply", "id": cmd.get("id"), "ok": False, "error": error}, force=True)
+                continue
             asyncio.run_coroutine_threadsafe(self.command(cmd), loop)
         # The bay is gone: never outlive it.
         loop.call_soon_threadsafe(ctx.master.shutdown)
@@ -227,6 +274,8 @@ class HangarProxy:
             out.put({"type": "reply", "id": cmd.get("id"), "ok": True}, force=True)
         except Exception as e:  # every failure is a reply, never a crash
             out.put({"type": "reply", "id": cmd.get("id"), "ok": False, "error": str(e)}, force=True)
+        finally:
+            self.slots.release()
 
     def ours(self):
         return [m for m in ctx.options.mode if m.startswith(SPEC)] if ctx.options.server else []
@@ -234,7 +283,7 @@ class HangarProxy:
     async def settle(self, spec, gone=False):
         """Waits until the listener of `spec` is bound, failed or (gone) removed."""
         servers = ctx.master.addons.get("proxyserver").servers
-        for _ in range(400):  # 4 s, below the bay's 5 s
+        for _ in range(int(SETTLE_S * 100)):
             await asyncio.sleep(0.01)
             if servers.is_updating:
                 continue
@@ -252,11 +301,15 @@ class HangarProxy:
         modes = self.ours()
         if spec not in modes:
             ctx.options.update(server=True, mode=modes + [spec])
-        inst = await self.settle(spec)
-        if not inst.is_running:
+        try:
+            inst = await self.settle(spec)
+            if not inst.is_running:
+                raise RuntimeError(str(inst.last_exception))
+        except Exception:
+            # The bay forgets a port whose listen failed: so must we, also on a timeout.
             self.creds.pop(port, None)
             ctx.options.update(mode=[m for m in self.ours() if m != spec])
-            raise RuntimeError(str(inst.last_exception))
+            raise
 
     async def unlisten(self, port):
         spec = f"{SPEC}{port}"
@@ -308,12 +361,9 @@ class HangarProxy:
             flow.request.headers.pop("Sec-WebSocket-Extensions", None)
         length = flow.request.headers.get("Content-Length")
         chunked = "chunked" in flow.request.headers.get("Transfer-Encoding", "").lower()
-        # HTTP/2 and 3 may send a body without either header.
-        unknown = (
-            length is None
-            and not flow.request.http_version.startswith("HTTP/1")
-            and flow.request.method not in ("GET", "HEAD", "OPTIONS")
-        )
+        # HTTP/2 and 3 may send a body without either header, whatever the method. Streaming
+        # one without a body changes nothing: mitmproxy streams only when the body is open.
+        unknown = length is None and not flow.request.http_version.startswith("HTTP/1")
         if chunked or unknown or (length and length.isdigit() and int(length) > BODY_LIMIT):
             m["streamUp"] = True
             flow.request.stream = self.streamer(flow, "up")
@@ -355,8 +405,11 @@ class HangarProxy:
             self.send_done(flow)
 
     def error(self, flow):
-        if not meta(flow).get("skip") and self.capture:
-            out.put({"type": "flow.error", "id": flow.id, "error": flow.error.msg})
+        if meta(flow).get("skip") or not self.capture:
+            return
+        out.put({"type": "flow.error", "id": flow.id, "error": error_category(flow.error.msg)})
+        if flow.websocket is None:  # a WebSocket ends in websocket_end
+            self.send_done(flow)
 
     def streamer(self, flow, direction):
         m = meta(flow)
@@ -416,6 +469,9 @@ class HangarProxy:
         if not self.capture:
             return
         m = meta(flow)
+        if m.get("done"):
+            return
+        m["done"] = True
         out.put({"type": "flow.done", "id": flow.id, "bytesUp": m["up"], "bytesDown": m["down"], **extra})
 
     # --- WebSocket

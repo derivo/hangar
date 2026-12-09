@@ -583,6 +583,11 @@ after a cold start`: a stored watched session restores with proxy variables
   engine not started), `App.test.tsx`. Direct connections of `codex exec` during an
   outage and with an untrusted CA: ADR 0049, threat model (observed outside Hangar with
   the same variables). Manual checks: see step 7 below.
+- **Proxy bay, hardening plan A** (roadmap step 8, findings #2, #3, #5, #6, #9, #16, #17,
+  2026-12-09): one test per finding that failed before the fix, in
+  `engine.integration.test.ts` ("addon hardening with a real mitmdump", mitmdump 12.3.1)
+  and `protocol.test.ts`. Plans D, B and C are open. Review:
+  `docs/reviews/2026-12-09-proxy-addon-hardening.md`.
 - **Proxy bay, documentation and final review** (ADR 0049 accepted, step 7, 2026-12-06):
   Codex review of the whole feature plus a security pass,
   `docs/reviews/2026-12-06-proxy-final-review.md`: 18 findings, 6 fixed test-first (tests
