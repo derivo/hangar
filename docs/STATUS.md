@@ -604,6 +604,14 @@ after a cold start`: a stored watched session restores with proxy variables
   E2E spec (E2E runs on macOS only). **Manual, not done:** importing a HAR into a browser's
   network panel (Chrome DevTools: Network → Import HAR); a VoiceOver pass; the E2E specs on
   Windows and Linux.
+- **Proxy bay, step 8 plan D – Windows** (findings 1 and 15, 2026-12-09): `format.test.ts`
+  "quotes curl for cmd.exe on Windows (review finding 1)" and `App.test.tsx` (label and
+  copy on `Win32`) on every OS; on the Windows CI job "passes the curl arguments through a
+  real cmd.exe unchanged" (`&`, `%PATH%`, `|<>()!^`, quotes and backslashes reach the program
+  as one argument each, nothing else runs) and `ca.test.ts` "leaves the CA key readable by the
+  user alone …" (folder everyone may read, then only the user's SID in the DACL of the folder,
+  an older and a new key file). **Not done:** PowerShell quoting (the label names cmd.exe);
+  the DACL of a real installation. Review: `docs/reviews/2026-12-09-proxy-windows-hardening.md`.
 - **Server in operation, phase 12** (ADR 0029): `pnpm test:container` builds the
   production image and checks with Docker Desktop (Linux arm64): runs as uid
   1000, `/data` with mode 700, health check `healthy`, agent bay loaded, no

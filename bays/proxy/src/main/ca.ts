@@ -13,7 +13,7 @@ import {
   writeFileSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { basename, join, win32 } from 'node:path';
 import { getCACertificates } from 'node:tls';
 
 /** Variables of the merged environment whose certificates a bundle keeps. */
@@ -279,6 +279,9 @@ export function systemRoots(
 const certificates = (pem: string) => (pem.match(PEM) ?? []).join('\n');
 const joined = (parts: string[]) => parts.map((p) => (p.endsWith('\n') ? p : `${p}\n`)).join('');
 
+type Run = (file: string, args: string[]) => string;
+const execUtf8: Run = (file, args) => execFileSync(file, args, { encoding: 'utf8', stdio: 'pipe' });
+
 export class Ca {
   /** mitmproxy's `confdir`: the CA with its key. */
   readonly confdir: string;
@@ -303,9 +306,32 @@ export class Ca {
   }
 
   /** Before mitmdump starts: the CA folder exists and only the user can enter it. */
-  prepare(): void {
+  prepare(platform: NodeJS.Platform = process.platform, run: Run = execUtf8): void {
     mkdirSync(this.confdir, { recursive: true, mode: 0o700 });
     chmodSync(this.confdir, 0o700);
+    // Windows ignores mode bits: without its own DACL the folder inherits what its parent
+    // allows, and the key mitmdump writes into it too (review finding 15). The whole DACL of
+    // the folder and of each file in it is replaced (`/grant:r` would keep other trustees'
+    // explicit entries); files written later inherit the folder's.
+    if (platform !== 'win32') return;
+    // From System32 only: a bare name is looked up in the working folder first.
+    const sys = (exe: string) =>
+      win32.join(process.env.SystemRoot ?? 'C:\\Windows', 'System32', exe);
+    const sid = /"(S-1-[\d-]+)"/.exec(run(sys('whoami.exe'), ['/user', '/fo', 'csv', '/nh']))?.[1];
+    if (!sid) throw new Error('Cannot read the user SID for the CA folder');
+    // The format `icacls /save` writes: a name relative to the folder given, then its DACL.
+    const name = basename(this.confdir);
+    const lines = [name, `D:PAI(A;OICI;FA;;;${sid})`];
+    for (const file of readdirSync(this.confdir).sort())
+      lines.push(`${name}\\${file}`, `D:PAI(A;;FA;;;${sid})`);
+    const tmp = mkdtempSync(join(tmpdir(), 'hangar-acl-'));
+    try {
+      const aclFile = join(tmp, 'acl.txt');
+      writeFileSync(aclFile, `\ufeff${lines.join('\r\n')}\r\n`, 'utf16le');
+      run(sys('icacls.exe'), [this.dataDir, '/restore', aclFile, '/q']);
+    } finally {
+      rmSync(tmp, { recursive: true, force: true });
+    }
   }
 
   /** After mitmdump started: the files holding the key are 0600. */

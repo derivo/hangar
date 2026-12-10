@@ -145,7 +145,7 @@ export function Detail({
               aria-describedby="body-warning"
               onClick={() => void copy(shown)}
             >
-              {t.copyCurl}
+              {navigator.platform.startsWith('Win') ? t.copyCurlCmd : t.copyCurl}
             </button>
             <span role="status" className="muted">
               {copied === id && t.copied}

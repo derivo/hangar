@@ -1,5 +1,6 @@
 import {
   chmodSync,
+  mkdirSync,
   mkdtempSync,
   readFileSync,
   readdirSync,
@@ -10,6 +11,7 @@ import { X509Certificate } from 'node:crypto';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { getCACertificates } from 'node:tls';
+import { execFileSync } from 'node:child_process';
 import { Ca, distrustedRoots, systemRoots, userTrustSettingsDisabled } from './ca';
 
 const ROOTS = '-----BEGIN CERTIFICATE-----\nROOTS\n-----END CERTIFICATE-----\n';
@@ -43,6 +45,92 @@ describe('Ca', () => {
     expect(mode(join(ca.confdir, 'mitmproxy-ca.pem'))).toBe(0o600);
     expect(mode(join(ca.confdir, 'mitmproxy-ca.p12'))).toBe(0o600);
   });
+
+  it('gives the CA folder a DACL for the user alone on Windows (review finding 15)', () => {
+    const { ca, engineStarted } = setup();
+    ca.prepare('darwin');
+    engineStarted();
+    const calls: string[][] = [];
+    let acl = '';
+    const run = (file: string, args: string[]) => {
+      calls.push([file, ...args]);
+      if (args.includes('/restore'))
+        acl = readFileSync(args[args.indexOf('/restore') + 1]!, 'utf16le');
+      return file.endsWith('whoami.exe') ? '"host\\me","S-1-5-21-1-2-3-1001"\r\n' : '';
+    };
+    ca.prepare('win32', run);
+    // Programs from System32 only: a bare name is looked up in the working folder first.
+    expect(calls.map((c) => c[0])).toEqual([
+      expect.stringMatching(/System32\\whoami\.exe$/),
+      expect.stringMatching(/System32\\icacls\.exe$/),
+    ]);
+    expect(calls[0]!.slice(1)).toEqual(['/user', '/fo', 'csv', '/nh']);
+    expect(calls[1]!.slice(1, 3)).toEqual([ca.dataDir, '/restore']);
+    // The whole DACL is replaced, other trustees' explicit entries included (review 2026-12-09).
+    const own = 'S-1-5-21-1-2-3-1001';
+    expect(acl.replace(/^\ufeff/, '').split('\r\n')).toEqual([
+      'ca',
+      `D:PAI(A;OICI;FA;;;${own})`,
+      'ca\\mitmproxy-ca-cert.pem',
+      `D:PAI(A;;FA;;;${own})`,
+      'ca\\mitmproxy-ca.p12',
+      `D:PAI(A;;FA;;;${own})`,
+      'ca\\mitmproxy-ca.pem',
+      `D:PAI(A;;FA;;;${own})`,
+      '',
+    ]);
+    calls.length = 0;
+    ca.prepare('darwin', run);
+    expect(calls).toEqual([]);
+    expect(() => ca.prepare('win32', () => '')).toThrow(/user SID/);
+  });
+
+  it.runIf(!posix)(
+    'leaves the CA key readable by the user alone, also in a folder others may read (review finding 15)',
+    () => {
+      const { dataDir, ca } = setup();
+      // A data folder whose ACL lets everyone read, inherited by what is created inside.
+      execFileSync('icacls', [dataDir, '/grant', '*S-1-1-0:(OI)(CI)R']);
+      // A key from an earlier version, written before the folder had its own DACL, and
+      // explicit entries for everyone on both (review 2026-12-09: /grant:r kept them).
+      mkdirSync(ca.confdir);
+      const old = join(ca.confdir, 'mitmproxy-ca.pem');
+      writeFileSync(old, 'KEY AND CERT');
+      execFileSync('icacls', [ca.confdir, '/grant', '*S-1-1-0:(OI)(CI)R']);
+      execFileSync('icacls', [old, '/inheritance:r', '/grant', '*S-1-1-0:R']);
+      ca.prepare();
+      // A key mitmdump writes afterwards.
+      writeFileSync(join(ca.confdir, 'mitmproxy-ca.p12'), 'KEY');
+      const sid = /"(S-1-[\d-]+)"/.exec(
+        execFileSync('whoami', ['/user', '/fo', 'csv', '/nh'], { encoding: 'utf8' }),
+      )![1];
+      for (const path of [ca.confdir, old, join(ca.confdir, 'mitmproxy-ca.p12')]) {
+        // Every entry as `<Allow|Deny> <SID>`: SDDL would abbreviate some SIDs (`LA` for the
+        // built-in administrator the CI runs as).
+        const rules = execFileSync(
+          'powershell.exe',
+          [
+            '-NoProfile',
+            '-Command',
+            `(Get-Acl -LiteralPath '${path}').GetAccessRules($true, $true, ` +
+              `[System.Security.Principal.SecurityIdentifier]) | ` +
+              `ForEach-Object { "$($_.AccessControlType) $($_.IdentityReference.Value)" }`,
+          ],
+          // pwsh 7's PSModulePath (CI) keeps Windows PowerShell 5.1 from loading Get-Acl.
+          {
+            encoding: 'utf8',
+            env: Object.fromEntries(
+              Object.entries(process.env).filter(([k]) => k.toUpperCase() !== 'PSMODULEPATH'),
+            ),
+          },
+        )
+          .split(/\r?\n/)
+          .filter(Boolean);
+        expect(rules.length).toBeGreaterThan(0);
+        expect(new Set(rules)).toEqual(new Set([`Allow ${sid}`]));
+      }
+    },
+  );
 
   it('writes the upstream roots with the extra CA file', () => {
     const { dataDir, ca } = setup();
