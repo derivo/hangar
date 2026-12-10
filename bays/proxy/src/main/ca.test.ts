@@ -105,9 +105,17 @@ describe('Ca', () => {
         execFileSync('whoami', ['/user', '/fo', 'csv', '/nh'], { encoding: 'utf8' }),
       )![1];
       for (const path of [ca.confdir, old, join(ca.confdir, 'mitmproxy-ca.p12')]) {
-        const sddl = execFileSync(
+        // Every entry as `<Allow|Deny> <SID>`: SDDL would abbreviate some SIDs (`LA` for the
+        // built-in administrator the CI runs as).
+        const rules = execFileSync(
           'powershell.exe',
-          ['-NoProfile', '-Command', `(Get-Acl -LiteralPath '${path}').Sddl`],
+          [
+            '-NoProfile',
+            '-Command',
+            `(Get-Acl -LiteralPath '${path}').GetAccessRules($true, $true, ` +
+              `[System.Security.Principal.SecurityIdentifier]) | ` +
+              `ForEach-Object { "$($_.AccessControlType) $($_.IdentityReference.Value)" }`,
+          ],
           // pwsh 7's PSModulePath (CI) keeps Windows PowerShell 5.1 from loading Get-Acl.
           {
             encoding: 'utf8',
@@ -115,12 +123,11 @@ describe('Ca', () => {
               Object.entries(process.env).filter(([k]) => k.toUpperCase() !== 'PSMODULEPATH'),
             ),
           },
-        );
-        const trustees = [...sddl.matchAll(/\(A;[^;]*;[^;]*;[^;]*;[^;]*;([^)]+)\)/g)].map(
-          (m) => m[1],
-        );
-        expect(trustees.length).toBeGreaterThan(0);
-        expect(new Set(trustees)).toEqual(new Set([sid]));
+        )
+          .split(/\r?\n/)
+          .filter(Boolean);
+        expect(rules.length).toBeGreaterThan(0);
+        expect(new Set(rules)).toEqual(new Set([`Allow ${sid}`]));
       }
     },
   );
