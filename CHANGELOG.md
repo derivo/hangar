@@ -8,6 +8,7 @@ All notable changes to this project. Format based on
 
 ### Security
 
+- Proxy bay on Windows (roadmap step 8, plan D): "Copy as curl" quotes for `cmd.exe` and says so ("Copy as curl for cmd.exe"); a URL, header or body can no longer run a second command there (a body with a line break is left out). The CA folder gets a DACL for the user alone before mitmdump writes its key, also inherited by key files written earlier.
 - Proxy bay (roadmap step 8, plan A): URLs inside `Location`, `Content-Location` and `Referer` are redacted like the request URL (secret query and fragment parameters, user info; relative redirects included), and a failed flow's error is a category such as "Server disconnected" or "Protocol error" instead of mitmproxy's text, which could quote a header line with a cookie.
 
 ### Fixed

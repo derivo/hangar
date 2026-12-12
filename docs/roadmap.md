@@ -1192,13 +1192,18 @@ Open from its Codex pass: A2 (a buffered body cut off midway counts 0 bytes) and
   counts once with the end of a failed flow (WebSockets: `websocket_end` follows, no double
   count).
 
-**D – Windows**
+**D – Windows** (done 2026-12-09, `docs/reviews/2026-12-09-proxy-windows-hardening.md`)
 
-- #1 **Security**: "Copy as curl" quotes for POSIX shells only; pasted into `cmd.exe`, a URL
+- #1 **Security** (done): "Copy as curl" quotes for POSIX shells only; pasted into `cmd.exe`, a URL
   with `&` runs a second command. Quote for the platform's shell or name it a POSIX command.
+  Done: on Windows quoted for `cmd.exe` and labelled so; PowerShell is not covered.
 - #15 **Security**: `mkdir(mode)` and `chmod` set no DACL on Windows, so a data folder other
   users may read keeps the CA key readable for them. Set a restrictive DACL on the CA folder
   before mitmdump writes the key (check the effective DACL of a real installation first).
+  Done: the whole DACL of the folder and its files replaced (`icacls /restore`) by one for the
+  user's SID alone; the DACL of a real
+  installation was not checked (no Windows machine), the CI test starts from a folder everyone
+  may read.
 
 **B – store and HAR** (`store.ts`, `har.ts`)
 
