@@ -80,6 +80,61 @@ describe('Workspace', () => {
     expect(onAddField).toHaveBeenCalledTimes(1);
   });
 
+  it('reserves the height of open forms and handover text above the terminal', () => {
+    // Header bottom at 100 px; open content pushes the console down to 250 px.
+    let consoleTop = 100;
+    vi.mocked(HTMLElement.prototype.getBoundingClientRect).mockImplementation(function (
+      this: HTMLElement,
+    ) {
+      if (this.classList.contains('pane-header')) return { bottom: 100 } as DOMRect;
+      if (this.classList.contains('console')) return { top: consoleTop } as DOMRect;
+      return { ...cell, x: 0, y: 0, top: 0, left: 0, right: 0, bottom: 0 } as DOMRect;
+    });
+    const session = {
+      id: 's1',
+      projectId: 'p1',
+      description: '',
+      status: 'idle',
+      env: {},
+      portBase: 40_000,
+      statusbar: [],
+      running: true,
+    };
+    const terminals = { attach: noop, fit: noop, focus: noop, setCopyOnSelect: noop };
+    const view = (undocked: string[]) => (
+      <Workspace
+        state={{ projects: [], sessions: [session] } as never}
+        grid={{ fields: ['s1'], focus: 0 }}
+        api={{} as never}
+        terminals={terminals}
+        run={async () => {}}
+        onFocusField={noop}
+        onAddField={noop}
+        onCloseField={noop}
+        undocked={undocked}
+        onUndock={noop}
+        onBringBack={noop}
+      />
+    );
+    const { rerender } = render(view([]));
+    const grid = document.querySelector('.grid')!;
+    // 16 rows of 18.5 px + 280 px header.
+    expect(grid).toHaveAttribute('data-min-height', '576');
+
+    consoleTop = 250;
+    act(() => observed.get(screen.getByTestId('terminal'))!());
+    expect(grid).toHaveAttribute('data-min-height', '726');
+    // Shrunk fields keep it too: their 4 rows stay below the open content.
+    expect((grid as HTMLElement).style.gridTemplateRows).toBe('repeat(1, minmax(504px, 1fr))');
+
+    // A session in its own window takes no room in the grid.
+    const terminal = screen.getByTestId('terminal');
+    rerender(view(['s1']));
+    expect(grid).toHaveAttribute('data-min-height', '576');
+    // A size report queued before the pane went away measures nothing (e2e browser.spec).
+    expect(() => act(() => observed.get(terminal)!())).not.toThrow();
+  });
+
   it('counts collapsed headers, so more fields fit, and lays out again on a toggle', () => {
     cell = { width: 7.8, height: 17 };
     vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockReturnValue(900);

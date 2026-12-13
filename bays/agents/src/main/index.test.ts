@@ -71,12 +71,15 @@ describe('agents bay main', () => {
     // ADR 0022: a new session from the UI always starts in the project folder.
     const session = (await invoke('session.create', project.id, 'worktree')) as SessionRecord;
     expect(session).toMatchObject({ place: 'project', worktreePath: repo, copyOnSelect: false });
-    const pty = spawn.all[0]!;
+    // Its shell starts in the first size the terminal sends; keys typed before wait for it.
+    expect(spawn.all).toHaveLength(0);
     invoke('session.input', session.id, 'ls\r');
     invoke('session.resize', session.id, 90, 20);
-    expect(pty.written).toEqual(['ls\r']);
+    await vi.waitFor(() => expect(spawn.all).toHaveLength(1));
+    const pty = spawn.all[0]!;
     expect(pty.size).toEqual([90, 20]);
     pty.emitData('out');
+    expect(pty.written).toEqual(['ls\r']);
     expect(invoke('session.buffer', session.id)).toBe('out');
     expect(invoke('session.snapshot', session.id)).toEqual({ data: 'out', end: 3 });
     expect(ctx.ui.send).toHaveBeenCalledWith('session.data', {
@@ -144,7 +147,8 @@ describe('agents bay main', () => {
     ctx.pickFolder.mockResolvedValueOnce(repo);
     const project = (await invoke('project.add')) as Project;
     invoke('project.setEnv', project.id, { GH: { secret: 'TOKEN' } });
-    await invoke('session.create', project.id);
+    const created = (await invoke('session.create', project.id)) as SessionRecord;
+    invoke('session.resize', created.id, 90, 20);
     await vi.waitFor(() => expect(spawn.all).toHaveLength(1));
     expect(ctx.call).toHaveBeenCalledWith('dev.hangar.secrets/secret.resolve', {
       names: ['TOKEN'],
@@ -174,6 +178,7 @@ describe('agents bay main', () => {
     invoke('project.setWatchTraffic', project.id, true);
     expect((invoke('state') as StateView).projects[0]!.watchTraffic).toBe(true);
     const session = (await invoke('session.create', project.id)) as SessionRecord;
+    invoke('session.resize', session.id, 90, 20);
     await vi.waitFor(() => expect(spawn.all).toHaveLength(1));
     expect(ctx.call).toHaveBeenCalledWith('dev.hangar.proxy/proxy.env', {
       sessionId: session.id,

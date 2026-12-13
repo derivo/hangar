@@ -849,6 +849,16 @@ after a cold start`: a stored watched session restores with proxy variables
   fields in two rows, a field of the collapsed minimum size holds 60 × 16
   (`stty size`), axe light and dark 0 findings, expanding raises the minimum
   again. Review: `docs/reviews/2026-12-06-agents-grid-collapsed-header.md`.
+- **Grid reserves open forms, first shell size** (2026-12-13): `SessionPane` reports
+  the height of open env/job forms and handover text, `Workspace.tsx` adds the tallest
+  to minimum and floor (unit `Workspace.test.tsx` "reserves the height …"; E2E
+  `grid.spec.ts` "open forms above the terminal count …" with a field of minimum size
+  holding 60 × 16 below the job form, keyboard open/close, axe light and dark 0 findings;
+  `handover.spec.ts` checks the minimum grows by the handover). A new session from the UI
+  starts its shell in the terminal's first size, at most 1 s later (`SIZE_WAIT_MS`), not at
+  100 × 30 (`sessions.test.ts`, `grid.spec.ts` "a new session starts its shell in the size
+  of its field": the shell start equals the one size sent). Restored sessions and handovers
+  still start at 100 × 30. Review: `docs/reviews/2026-12-13-agents-grid-limits.md`.
 - **Fixed tree header and counts** (2026-11-07): "Add project" stays at the
   top and the session counts at the bottom while the projects scroll; Tab and
   Shift+Tab scroll the focus clear of both (`scroll-padding-block`, WCAG
