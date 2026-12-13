@@ -12,7 +12,7 @@ function exported(bodies: [Buffer, string, boolean?][], limit?: number) {
   );
   const log = har(
     store,
-    store.query({ limit: 100 }).flows.map((f) => store.get(f.id)!),
+    bodies.map((_, i) => store.get(String(i))!),
     '0.1.0',
     limit,
   ).log;
@@ -86,6 +86,15 @@ describe('har after the final review', () => {
       'Not decoded (deflate): too big',
     ],
     ['unknown', Buffer.from([0xff, 0]), 'zstd', false, undefined, 'Not decoded (zstd)'],
+    // Codex review 2026-12-13: not a decoder inherited from Object.
+    [
+      'inherited',
+      Buffer.from([0xff, 0]),
+      'constructor',
+      false,
+      undefined,
+      'Not decoded (constructor)',
+    ],
     [
       'chained',
       gzipSync(gzipSync(JSON_BODY)),
@@ -116,5 +125,18 @@ describe('har after the final review', () => {
     );
     expect(first).toMatchObject({ text: JSON_BODY.toString() });
     expect(second).toMatchObject({ encoding: 'base64', comment: 'Not decoded (gzip): too big' });
+  });
+
+  it('10: a body over the limit uses the rest of it (Codex review 2026-12-13)', () => {
+    // Each too big body inflated up to the whole rest before it failed.
+    const [big, small] = exported(
+      [
+        [gzipSync(Buffer.concat(Array(10).fill(JSON_BODY))), 'gzip'],
+        [gzipSync(JSON_BODY), 'gzip'],
+      ],
+      JSON_BODY.length * 5,
+    );
+    expect(big).toMatchObject({ comment: 'Not decoded (gzip): too big' });
+    expect(small).toMatchObject({ comment: 'Not decoded (gzip): too big' });
   });
 });

@@ -36,7 +36,7 @@ const DECODERS: Record<string, (buf: Buffer, o: { maxOutputLength: number }) => 
 function decode(body: Buffer, f: StoredFlow, budget: { left: number }) {
   const encoding = header(f.responseHeaders, 'content-encoding').trim().toLowerCase();
   if (['', 'identity'].includes(encoding)) return { body };
-  const decoder = DECODERS[encoding];
+  const decoder = Object.hasOwn(DECODERS, encoding) ? DECODERS[encoding] : undefined;
   const not = `Not decoded (${encoding})`;
   if (!decoder) return { body, comment: not };
   if (f.truncated.down) return { body, comment: `${not}: cut` };
@@ -45,7 +45,10 @@ function decode(body: Buffer, f: StoredFlow, budget: { left: number }) {
     budget.left -= decoded.length;
     return { body: decoded, compression: decoded.length - body.length };
   } catch (e) {
-    return { body, comment: `${not}: ${e instanceof RangeError ? 'too big' : 'broken'}` };
+    const big = e instanceof RangeError;
+    // It inflated the whole rest before it failed: later bodies must not do that again.
+    if (big) budget.left = 0;
+    return { body, comment: `${not}: ${big ? 'too big' : 'broken'}` };
   }
 }
 

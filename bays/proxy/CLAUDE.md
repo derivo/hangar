@@ -35,6 +35,8 @@ HAR export, pass-through and CA renewal (step 6); final review in step 7
   there). `gzip`, `deflate` and `br` response bodies are decoded (`compression` = bytes
   saved), at most 64 MB decoded per export; a cut, broken, too big or otherwise encoded
   body stays as sent with `content.comment` `Not decoded (<encoding>)[: cut|broken|too big]`.
+  Not done: transcoding a non-UTF-8 `charset` (UTF-16 bytes that are valid UTF-8 pass as
+  text); request bodies stay as sent.
 - `src/main/sessions.ts` – project, name, color, status, agent and
   `watchActive` per session key from `session.info`, at most every 5 s; an
   ended session keeps its last values.
