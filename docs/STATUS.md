@@ -102,6 +102,11 @@ manual step is needed. pnpm reports ignored build scripts of
   could renew its trust through a member it added when the relay withholds
   the revocation. The `shell:*` IPC handlers still do not check the sender
   (defense in depth).
+- **Dependency alerts** (2026-12-13): the 22 `tar` alerts stay open until
+  node-gyp accepts tar 8. `glob` 14 runs under `@electron/asar` 3.4.1 only
+  through a pnpm patch; rimraf 2.6.3 (Squirrel.Windows only) still calls the
+  removed callback API for missing paths with glob characters
+  (`docs/reviews/2026-12-13-deps-security-2.md`).
 - **CI**: First run on 2026-11-04 after the push to
   `git@github.com:derivo/hangar.git`. Since `96332a0` Windows, Linux (with the
   AppImage), SSH, both containers and all macOS E2E tests but one are green.
