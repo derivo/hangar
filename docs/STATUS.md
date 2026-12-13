@@ -586,7 +586,7 @@ after a cold start`: a stored watched session restores with proxy variables
 - **Proxy bay, hardening plan A** (roadmap step 8, findings #2, #3, #5, #6, #9, #16, #17,
   2026-12-09): one test per finding that failed before the fix, in
   `engine.integration.test.ts` ("addon hardening with a real mitmdump", mitmdump 12.3.1)
-  and `protocol.test.ts`. Plan C is open. Review:
+  and `protocol.test.ts`. Plans B, C and D done. Review:
   `docs/reviews/2026-12-09-proxy-addon-hardening.md`.
 - **Proxy bay, step 8 plan B – store and HAR** (findings 8 and 10, 2026-12-13):
   `store.test.ts` "8: many small chunks of an unfinished SSE event do not keep one entry
@@ -618,6 +618,11 @@ after a cold start`: a stored watched session restores with proxy variables
   user alone …" (folder everyone may read, then only the user's SID in the DACL of the folder,
   an older and a new key file). **Not done:** PowerShell quoting (the label names cmd.exe);
   the DACL of a real installation. Review: `docs/reviews/2026-12-09-proxy-windows-hardening.md`.
+- **Proxy bay, step 8 plan C – lifecycle** (finding 13, 2026-12-13): `index.test.ts`, three
+  tests named "finding 13": `deactivate` stops the engine only after a running CA renewal or
+  settings restart, a cached `proxy.env` waiting for the renewal fails with "Proxy bay
+  stopped", and neither a renewal nor a settings change after `deactivate` restarts the
+  engine. Review: `docs/reviews/2026-12-13-proxy-lifecycle.md`.
 - **Server in operation, phase 12** (ADR 0029): `pnpm test:container` builds the
   production image and checks with Docker Desktop (Linux arm64): runs as uid
   1000, `/data` with mode 700, health check `healthy`, agent bay loaded, no

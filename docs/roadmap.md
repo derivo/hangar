@@ -1213,11 +1213,14 @@ Open from its Codex pass: A2 (a buffered body cut off midway counts 0 bytes) and
 - #10: HAR exports compressed bodies as sent; HAR 1.2 expects decoded content. Decode `gzip`,
   `deflate` and `br` with a size bound; keep cut or undecodable bodies as sent and say so.
 
-**C – lifecycle** (`index.ts`)
+**C – lifecycle** (`index.ts`) – **done** 2026-12-13 (`docs/reviews/2026-12-13-proxy-lifecycle.md`)
 
 - #13: a CA renewal running at `deactivate` restarts the engine afterwards; the generation
   check of step 7 guards only new binds. `deactivate` waits for renewal and cached rebinds,
   and none of them starts the engine of a deactivated bay.
+  Done: `deactivate` waits for a running renewal, the last settings restart (found by the
+  Codex pass) and cached rebinds, then stops the engine; none of them starts a new one after
+  `deactivate` began. Tests "… (finding 13 …)" in `index.test.ts`.
 
 **Acceptance criteria:** per finding a test that failed before the fix (named after the
 finding); the review record gets the handling of each; a Codex pass over the changes.
