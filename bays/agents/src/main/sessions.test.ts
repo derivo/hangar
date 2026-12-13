@@ -1164,9 +1164,8 @@ describe('restore after restart', () => {
     const port = new Promise<number>((r) => (release = r));
     deps.allocatePort.mockImplementationOnce(() => port);
     const first = manager.createSession(project.id);
-    const waiting = Array.from({ length: 99 }, () =>
-      manager.removeProject('nope').catch(() => undefined),
-    );
+    // Not caught: a refusal among these 99 would mean a limit below 100 (Codex review).
+    const waiting = Array.from({ length: 99 }, () => manager.removeProject('nope'));
     await expect(manager.removeProject('nope')).rejects.toThrow('Agent-Bay ist ausgelastet');
     release(40_100);
     await first;

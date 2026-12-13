@@ -165,6 +165,23 @@ manual step is needed. pnpm reports ignored build scripts of
     before the bay views, and the feeds UI did not catch the "Not connected" of its
     first `state()` call. Since 2026-11-12 the feeds UI shows such errors
     (`App.tsx`); 10 of 10 local runs with `--repeat-each=10` passed.
+  - `bays/agents/src/main/sessions.test.ts` "refuses new work once 100 tasks wait"
+    failed once on Windows (PR #75, run 47840502020): it waited at most 1 s
+    (`vi.waitFor` default) for `allocatePort`, which runs after a real `git worktree add`.
+    Since 2026-12-13 the port promise exists before the call and the test does not wait;
+    with a `git` slowed by 0.4 s 5 of 5 runs failed before, 0 of 5 after. Not reproduced
+    on `windows-latest` (0 of 55 runs; git took 83–207 ms there), so a slow git spike or a
+    git error is the likely, not a proven, cause. The test also
+    fails now if the limit were below 100 (Codex). Review:
+    `docs/reviews/2026-12-13-flaky-tests.md`.
+  - `apps/server/src/connections.test.ts` "pairs with a server set up over ssh …" failed
+    once under full-suite load with `Not connected`: its `until` returned silently after
+    2 s while the reconnect over (fake) ssh took over 3 s. Since 2026-12-13 `until` fails
+    instead (15 s bound); with `fake-ssh` slowed by 0.3 s 4 of 6 runs failed before, 0 of 6
+    after. Under heavy load (about 4 × slower) the test still exceeds its 20 s timeout.
+    `e2e/server.spec.ts:56` is not the same cause: 2 of 15 runs under CPU load hung in
+    `app.close()`; the "Not connected" in its log comes from quitting. Cause of the hang
+    not known.
 
   `release.yml` runs as a dry run (`workflow_dispatch`); publishing is untested.
 

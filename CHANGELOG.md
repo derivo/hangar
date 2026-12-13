@@ -6,6 +6,10 @@ All notable changes to this project. Format based on
 
 ## [Unreleased]
 
+### Fixed
+
+- Tests: two flaky tests fixed at their cause – the agent bay's queue-limit test no longer waits at most 1 s for a real `git worktree add` (failed on Windows CI), and the server connection tests fail on a condition that never holds instead of going on after 2 s to a misleading "Not connected".
+
 ## [0.9.5] - 2026-12-13
 
 ### Security
