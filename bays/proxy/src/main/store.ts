@@ -119,6 +119,8 @@ export interface StoredFlow {
   ssePending: string[];
   /** Its last 3 characters: an event end may begin there. */
   sseTail: string;
+  /** Entries of `ssePending` not merged yet. */
+  sseLoose: number;
   messages: Message[];
   truncated: Record<Direction, boolean>;
   /** Bytes kept per direction, up to `BODY_LIMIT`. */
@@ -520,6 +522,7 @@ export class FlowStore {
       sse: false,
       ssePending: [],
       sseTail: '',
+      sseLoose: 0,
       messages: [],
       truncated: { up: false, down: false },
       kept: { up: 0, down: 0 },
@@ -600,7 +603,14 @@ export class FlowStore {
   private events(f: StoredFlow, data: Buffer, end = false): void {
     const chunk = data.toString('latin1');
     if (!end && !hasEventEnd(f.sseTail + chunk)) {
-      if (chunk) f.ssePending.push(chunk);
+      if (chunk) {
+        f.ssePending.push(chunk);
+        // Every 64 chunks become one entry: an entry costs more heap than a small chunk's bytes.
+        if (++f.sseLoose === 64) {
+          f.ssePending.push(f.ssePending.splice(-64).join(''));
+          f.sseLoose = 0;
+        }
+      }
       f.sseTail = (f.sseTail + chunk).slice(-3);
       return;
     }
@@ -615,6 +625,7 @@ export class FlowStore {
       this.message(f, 'down', 'sse', Buffer.from(text.slice(from), 'latin1'));
     const rest = end ? '' : text.slice(from);
     f.ssePending = rest ? [rest] : [];
+    f.sseLoose = 0;
     f.sseTail = rest.slice(-3);
   }
 
