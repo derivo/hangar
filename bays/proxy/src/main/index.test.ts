@@ -128,6 +128,28 @@ describe('dev.hangar.proxy', () => {
     warn.mockRestore();
   });
 
+  it('stops the engine only after a settings restart running at deactivate, and starts none after it (finding 13, review 2026-12-13)', async () => {
+    const { bay, ctx, engine, setState, settingsChanged } = setup();
+    await bay.activate(ctx);
+    setState('running');
+    const order: string[] = [];
+    let release!: () => void;
+    engine.restart.mockImplementationOnce(
+      () => new Promise<void>((r) => (release = () => (order.push('restarted'), r()))),
+    );
+    engine.stop.mockImplementation(async () => void order.push('stop'));
+    settingsChanged()({ key: 'mitmdumpPath', value: '/x' });
+    const stopped = bay.deactivate?.();
+    // Without the fix deactivate stops at once, before the restart ends.
+    await new Promise((r) => setTimeout(r, 10));
+    release();
+    await stopped;
+    expect(order).toEqual(['restarted', 'stop']);
+    // A change after deactivate restarts nothing (the fake engine still says running).
+    settingsChanged()({ key: 'mitmdumpPath', value: '/y' });
+    expect(engine.restart).toHaveBeenCalledTimes(1);
+  });
+
   it('stops the engine on deactivate', async () => {
     const { bay, ctx, engine } = setup();
     await bay.deactivate?.();
@@ -1184,5 +1206,46 @@ describe('flows (ADR 0049, step 4)', () => {
     await fresh.bay.activate(fresh.ctx);
     await fresh.invoke('renewCa');
     expect(new Ca(fresh.dataDir).generation).toBe(2);
+  });
+
+  it('stops the engine only after a renewal running at deactivate, and a waiting cached proxy.env does not bind (finding 13)', async () => {
+    const s = await watched();
+    const { invoke, engine, ctx, bay } = s;
+    const order: string[] = [];
+    let release!: () => void;
+    engine.restart.mockImplementationOnce(
+      () =>
+        new Promise<void>((resolve) => {
+          release = () => {
+            writeFileSync(join(s.dataDir, 'ca', 'mitmproxy-ca-cert.pem'), CA);
+            order.push('restarted');
+            resolve();
+          };
+        }),
+    );
+    engine.stop.mockImplementation(async () => void order.push('stop'));
+    const renewal = invoke('renewCa');
+    await vi.waitFor(() => expect(release).toBeDefined());
+    // A shell restart of s1 (cached port) waits for the renewal.
+    const answer = proxyEnv(ctx, { sessionId: 's1' });
+    await new Promise((r) => setTimeout(r, 10));
+    const listens = engine.listen.mock.calls.length;
+    const stopped = bay.deactivate?.();
+    // Without the fix deactivate stops at once, before the restart ends.
+    await new Promise((r) => setTimeout(r, 10));
+    release();
+    await renewal;
+    await stopped;
+    await expect(answer).rejects.toThrow('Proxy bay stopped');
+    // The restarted engine is stopped last; nothing listens on it again.
+    expect(order).toEqual(['restarted', 'stop']);
+    expect(engine.listen).toHaveBeenCalledTimes(listens);
+  });
+
+  it('does not restart the engine for a renewal asked after deactivate (finding 13)', async () => {
+    const s = await watched();
+    await s.bay.deactivate?.();
+    await s.invoke('renewCa');
+    expect(s.engine.restart).not.toHaveBeenCalled();
   });
 });

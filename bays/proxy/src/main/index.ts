@@ -221,6 +221,8 @@ export function createProxyBay(
   let engine: Engine | undefined;
   /** Counts activations and deactivations: a bind of an older one must not start the engine. */
   let generation = 0;
+  /** Renewal, settings restart and cached rebinds of the active activation: `deactivate` waits for them. */
+  let busy = (): Promise<unknown> => Promise.resolve();
   return {
     activate(ctx) {
       const active = ++generation;
@@ -246,6 +248,9 @@ export function createProxyBay(
       const ends = new Map<string, number>();
       /** A renewal in progress: `proxy.env` answers only after it. */
       let renewing: Promise<void> | undefined;
+      /** The last restart for changed engine settings. */
+      let reconfiguring: Promise<void> | undefined;
+      busy = () => Promise.all([renewing?.catch(() => {}), reconfiguring, ...rebinding.values()]);
       const passFile = join(ctx.dataDir, 'pass-through.json');
       let passThrough: string[] = [];
       try {
@@ -435,7 +440,11 @@ export function createProxyBay(
           // The engine may have lost it since (failed, or a restart could not bind it
           // again): bind it again, a no-op for a bound port, or fail with the reason.
           // Registered before any await, so an end waits for it before it unbinds.
-          ready = binding.then(({ port, password }) => current.listen(port, password));
+          ready = binding.then(({ port, password }) => {
+            // Checked in the tick of the listen: a deactivated bay never starts the engine.
+            if (active !== generation) throw new Error('Proxy bay stopped');
+            return current.listen(port, password);
+          });
           rebinding.set(key, Promise.all([rebinding.get(key), ready.catch(() => {})]));
         }
         const { port, password } = await binding;
@@ -584,7 +593,8 @@ export function createProxyBay(
         renewing ??= (async () => {
           ca.renew();
           debug(`renewCa: CA generation ${ca.generation}, engine ${current.status().state}`);
-          if (current.status().state !== 'stopped') await current.restart();
+          if (active === generation && current.status().state !== 'stopped')
+            await current.restart();
         })()
           .catch((e: Error) => {
             debug(`renewCa: failed: ${e.message}`);
@@ -604,11 +614,16 @@ export function createProxyBay(
           return;
         }
         if (!ENGINE_SETTINGS.includes(key) || current.status().state === 'stopped') return;
-        current.restart().catch((e: Error) => console.warn(`[proxy] restart: ${e.message}`));
+        if (active !== generation) return;
+        reconfiguring = current
+          .restart()
+          .catch((e: Error) => console.warn(`[proxy] restart: ${e.message}`));
       });
     },
     async deactivate() {
       generation++;
+      // A renewal, settings restart or rebind still running may start the engine: stop after them (finding 13).
+      await busy();
       await engine?.stop();
     },
   };
