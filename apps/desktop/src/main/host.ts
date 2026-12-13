@@ -14,6 +14,7 @@ import {
   shell,
   Tray,
   WebContentsView,
+  type IpcMainEvent,
   type IpcMainInvokeEvent,
   type OpenDialogOptions,
   type WebContents,
@@ -1508,81 +1509,104 @@ export class Host {
     throw new Error('Unknown sender');
   }
 
+  /**
+   * `shell:*` answers only the shell window's own page, never a bay view or bay window, even
+   * if a preload exposed more than it should (defense in depth).
+   */
+  handleShell<A extends unknown[]>(
+    channel: string,
+    listener: (e: IpcMainInvokeEvent, ...args: A) => unknown,
+  ): void {
+    ipcMain.handle(channel, (e, ...args) => {
+      if (e.sender !== this.window?.webContents) throw new Error('Unknown sender');
+      return listener(e, ...(args as A));
+    });
+  }
+
+  onShell<A extends unknown[]>(
+    channel: string,
+    listener: (e: IpcMainEvent, ...args: A) => void,
+  ): void {
+    ipcMain.on(channel, (e, ...args) => {
+      if (e.sender === this.window?.webContents) listener(e, ...(args as A));
+    });
+  }
+
   private registerIpc(): void {
-    ipcMain.handle('shell:state', () => this.state());
-    ipcMain.on('shell:select', (_e, selection: Selection) => this.select(selection));
-    ipcMain.handle('shell:addBay', (_e, id: unknown) => {
+    this.handleShell('shell:state', () => this.state());
+    this.onShell('shell:select', (_e, selection: Selection) => this.select(selection));
+    this.handleShell('shell:addBay', (_e, id: unknown) => {
       if (typeof id !== 'string') throw new Error('Invalid bay');
       return this.addBay(id);
     });
-    ipcMain.handle('shell:bayInSidebar', (_e, id: unknown, on: unknown) => {
+    this.handleShell('shell:bayInSidebar', (_e, id: unknown, on: unknown) => {
       if (typeof id !== 'string' || typeof on !== 'boolean') throw new Error('Invalid bay');
       return on ? this.addBay(id, false) : this.removeBay(id);
     });
-    ipcMain.on('shell:bayMenu', (_e, id: unknown) => {
+    this.onShell('shell:bayMenu', (_e, id: unknown) => {
       if (typeof id === 'string') this.bayMenu(id);
     });
-    ipcMain.on('shell:moveBay', (_e, id: unknown, index: unknown) => this.moveBay(id, index));
-    ipcMain.on('shell:moveShortcut', (_e, id: unknown, index: unknown) =>
+    this.onShell('shell:moveBay', (_e, id: unknown, index: unknown) => this.moveBay(id, index));
+    this.onShell('shell:moveShortcut', (_e, id: unknown, index: unknown) =>
       this.moveShortcut(id, index),
     );
-    ipcMain.on('shell:modal', (_e, open: unknown) => this.setModal(open === true));
-    ipcMain.on('shell:hintHeight', (e, px: unknown) => {
+    this.onShell('shell:modal', (_e, open: unknown) => this.setModal(open === true));
+    this.onShell('shell:hintHeight', (e, px: unknown) => {
       // CSS pixels of the shell; above 1000 is no hint any more.
       if (typeof px !== 'number' || !(px >= 0 && px <= 1000)) return;
       this.hintHeight = Math.ceil(px * e.sender.getZoomFactor());
       this.layout();
     });
-    ipcMain.handle('shell:server.probe', (_e, address: unknown) =>
+    this.handleShell('shell:server.probe', (_e, address: unknown) =>
       this.servers.probe(String(address)),
     );
-    ipcMain.handle(
+    this.handleShell(
       'shell:server.pair',
       async (_e, probeId: unknown, name: unknown, code: unknown) => {
         await this.servers.pair(String(probeId), String(name), String(code));
       },
     );
-    ipcMain.handle('shell:server.setup', (_e, name: unknown, address: unknown) =>
+    this.handleShell('shell:server.setup', (_e, name: unknown, address: unknown) =>
       this.setUpServer(String(name), String(address)),
     );
-    ipcMain.on('shell:server.cancel', (_e, probeId: unknown) =>
+    this.onShell('shell:server.cancel', (_e, probeId: unknown) =>
       this.servers.cancel(String(probeId)),
     );
-    ipcMain.on('shell:serverMenu', (_e, id: unknown) => this.serverMenu(String(id)));
-    ipcMain.handle('shell:localServer.restart', () => this.restartLocalServer());
-    ipcMain.handle('shell:server.restart', (_e, id: unknown) => this.restartServer(String(id)));
-    ipcMain.on('shell:localServer.log', () => {
+    this.onShell('shell:serverMenu', (_e, id: unknown) => this.serverMenu(String(id)));
+    this.handleShell('shell:localServer.restart', () => this.restartLocalServer());
+    this.handleShell('shell:server.restart', (_e, id: unknown) => this.restartServer(String(id)));
+    this.onShell('shell:localServer.log', () => {
       if (this.localServer.log) void shell.openPath(this.localServer.log);
     });
-    ipcMain.handle('shell:shortcut.pick', (_e, kind: unknown) => this.pickShortcut(kind));
-    ipcMain.handle('shell:shortcut.url', (_e, url: unknown) =>
+    this.handleShell('shell:shortcut.pick', (_e, kind: unknown) => this.pickShortcut(kind));
+    this.handleShell('shell:shortcut.url', (_e, url: unknown) =>
       this.addShortcut(shortcutUrl(String(url))),
     );
-    ipcMain.on('shell:shortcut.open', (_e, id: unknown) => void this.openShortcut(id));
-    ipcMain.on('shell:shortcutMenu', (_e, id: unknown) => this.shortcutMenu(id));
-    ipcMain.handle('shell:overview', () => this.overview());
-    ipcMain.handle('shell:notifications', () => this.notificationStatus());
-    ipcMain.handle('shell:notifications.test', () => this.testNotification());
-    ipcMain.handle('shell:notifications.settings', () => this.openNotificationSettings());
-    ipcMain.handle('shell:permissions', () => this.permissions());
-    ipcMain.handle('shell:revoke', (_e, g: Grant) =>
+    this.onShell('shell:shortcut.open', (_e, id: unknown) => void this.openShortcut(id));
+    this.onShell('shell:shortcutMenu', (_e, id: unknown) => this.shortcutMenu(id));
+    this.handleShell('shell:overview', () => this.overview());
+    this.handleShell('shell:notifications', () => this.notificationStatus());
+    this.handleShell('shell:notifications.test', () => this.testNotification());
+    this.handleShell('shell:notifications.settings', () => this.openNotificationSettings());
+    this.handleShell('shell:permissions', () => this.permissions());
+    this.handleShell('shell:revoke', (_e, g: Grant) =>
       this.bus.revoke(g.subject, g.target, g.sessionId),
     );
-    ipcMain.handle('shell:setGrant', (_e, subject: string, target: string, mode: GrantMode) =>
+    this.handleShell('shell:setGrant', (_e, subject: string, target: string, mode: GrantMode) =>
       this.bus.setMode(subject, target, mode),
     );
     const { scheduler } = this.services;
-    ipcMain.handle('shell:jobs', () => this.jobs());
+    this.handleShell('shell:jobs', () => this.jobs());
     // With `server`: a job of that connected server (phase 11d).
-    ipcMain.handle('shell:job.pause', (_e, id: string, paused: boolean, server?: string) =>
+    this.handleShell('shell:job.pause', (_e, id: string, paused: boolean, server?: string) =>
       server
         ? this.servers.job(server, paused ? 'pause' : 'resume', id)
         : scheduler.setPaused(id, paused),
     );
-    ipcMain.handle('shell:job.run', async (_e, id: string, server?: string) =>
+    this.handleShell('shell:job.run', async (_e, id: string, server?: string) =>
       server ? this.servers.job(server, 'run', id) : void (await scheduler.runNow(id)),
     );
-    ipcMain.handle('shell:job.remove', (_e, id: string, server?: string) =>
+    this.handleShell('shell:job.remove', (_e, id: string, server?: string) =>
       server ? this.servers.job(server, 'remove', id) : scheduler.remove(id),
     );
     // Synchronous like the locale: the preload needs it before the bay UI starts.

@@ -42,6 +42,10 @@ export interface RelayOptions {
   /** Lines for the log; never the content of a message. */
   log?: (line: string) => void;
   now?: () => number;
+  /** Time a connection has to sign in before the relay drops it (default 10 s). */
+  authMs?: number;
+  /** Connections that have not signed in yet; more are dropped at once (default 100). */
+  maxUnauthenticated?: number;
 }
 
 export interface Relay {
@@ -114,6 +118,8 @@ export async function startRelay(options: RelayOptions): Promise<Relay> {
   const workspace = (name: string) => (Object.hasOwn(state, name) ? state[name] : undefined);
 
   const online = new Map<string, WebSocket>();
+  /** Connections that have not signed in: each holds memory, so few and not for long. */
+  const unauthenticated = new Set<WebSocket>();
   // Known once listening (the port may be chosen by the system); no proof is checked before.
   let origin = '';
   // Plain requests: only the health check for the container and monitoring, no content.
@@ -128,6 +134,13 @@ export async function startRelay(options: RelayOptions): Promise<Relay> {
   const wss = new WebSocketServer({ server: http, maxPayload: MAX_MESSAGE_BYTES });
 
   wss.on('connection', (ws) => {
+    if (unauthenticated.size >= (options.maxUnauthenticated ?? 100)) return ws.terminate();
+    unauthenticated.add(ws);
+    const deadline = setTimeout(() => ws.terminate(), options.authMs ?? 10_000);
+    const signedIn = () => {
+      unauthenticated.delete(ws);
+      clearTimeout(deadline);
+    };
     let nonce: string | undefined;
     let identity: IdentityDocument | undefined;
     let me: string | undefined;
@@ -139,6 +152,7 @@ export async function startRelay(options: RelayOptions): Promise<Relay> {
       ws.close();
     };
     ws.on('close', () => {
+      signedIn();
       if (me && online.get(me) === ws) online.delete(me);
     });
     ws.on('message', (data) => {
@@ -176,6 +190,7 @@ export async function startRelay(options: RelayOptions): Promise<Relay> {
           );
           if (!ok) return fail('Invalid proof');
           me = fingerprint(identity);
+          signedIn();
           online.get(me)?.close();
           online.set(me, ws);
           log(`connected ${me.slice(0, 16)}`);

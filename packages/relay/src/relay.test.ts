@@ -407,6 +407,36 @@ describe('Workspace member list', () => {
     expect(() => ws.accept(readded)).toThrow('a revocation was dropped');
   });
 
+  it('a member cannot freeze the list at the largest version and so block its revocation', () => {
+    const { list } = team();
+    const ws = new Workspace(list, new Date(start));
+    const content = (version: number, issued = start) => ({
+      workspace: 'team',
+      version,
+      issued: new Date(issued).toISOString(),
+      members: [anna.document, ben.document],
+      revoked: [],
+    });
+    const now = new Date(start);
+    expect(() => ws.accept(signMemberList(content(Number.MAX_SAFE_INTEGER), ben), now)).toThrow(
+      'invalid version',
+    );
+    // A version is at most the issue time in milliseconds; the issue time at most 5 minutes ahead.
+    expect(() => ws.accept(signMemberList(content(start + 1), ben), now)).toThrow(
+      'invalid version',
+    );
+    ws.accept(signMemberList(content(start, start + 5 * 60 * 1000), ben), now);
+    const later = start + 5 * 60 * 1000 + 1;
+    ws.accept(
+      signMemberList(
+        { ...content(later, later), members: [anna.document], revoked: [ben.fingerprint] },
+        anna,
+      ),
+      new Date(later),
+    );
+    expect(ws.list.revoked).toEqual([ben.fingerprint]);
+  });
+
   it('refuses older, foreign, unsigned and outsider-signed lists', () => {
     const { list } = team();
     const ws = new Workspace(list);

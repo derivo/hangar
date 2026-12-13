@@ -851,6 +851,26 @@ describe('Host: adding and removing bays', () => {
 });
 
 describe('Host: what a bay view may do', () => {
+  it("never reaches the shell's channels, only the shell window's own page does", async () => {
+    const { host, viewOf, window } = await started({ sidebar: ['dev.test.a', 'dev.test.c'] });
+    host.select('dev.test.c');
+    const view = viewOf('dev.test.c')!;
+    const shellHandlers = [...ipc.handlers.keys()].filter((c) => c.startsWith('shell:'));
+    expect(shellHandlers.length).toBeGreaterThan(20);
+    for (const channel of shellHandlers) {
+      await expect(invoke(channel, view.webContents), channel).rejects.toThrow('Unknown sender');
+      await expect(invoke(channel, new FakeContents()), channel).rejects.toThrow('Unknown sender');
+    }
+    for (const channel of [...ipc.listeners.keys()].filter((c) => c.startsWith('shell:'))) {
+      expect(() => send(channel, view.webContents, 'dev.test.a', 0)).not.toThrow();
+    }
+    send('shell:modal', view.webContents, true);
+    expect(view.visible).toBe(true);
+    send('shell:modal', window().webContents, true);
+    expect(view.visible).toBe(false);
+    await expect(invoke('shell:state', window().webContents)).resolves.toMatchObject({});
+  });
+
   it('routes bay:invoke to the bay of the sender and refuses unknown senders', async () => {
     const { viewOf } = await started();
     const view = viewOf('dev.test.a')!;
@@ -2173,7 +2193,8 @@ describe('Host: the local server in sidebar, tray and notifications (ADR 0036, s
     const { servers, window } = await started(o);
     servers.servers = [local({ sessions: 3 })];
     servers.events.changed();
-    const restart = () => ipc.handlers.get('shell:localServer.restart')!({});
+    const restart = () =>
+      ipc.handlers.get('shell:localServer.restart')!({ sender: FakeWindow.all[0]!.webContents });
     electron.dialog.showMessageBox.mockResolvedValueOnce({ response: 1 });
     await restart();
     expect(o.localServer.restart).not.toHaveBeenCalled();
@@ -2207,7 +2228,7 @@ describe('Host: the local server in sidebar, tray and notifications (ADR 0036, s
       );
     }
     expect(o.localServer.restart).toHaveBeenCalledTimes(2);
-    ipc.listeners.get('shell:localServer.log')!({});
+    ipc.listeners.get('shell:localServer.log')!({ sender: FakeWindow.all[0]!.webContents });
     expect(electron.shell.openPath).toHaveBeenCalledWith('/data/server.log');
   });
 
@@ -2229,7 +2250,9 @@ describe('Host: the local server in sidebar, tray and notifications (ADR 0036, s
     expect(status()).toEqual({ status: 'failed', error: 'weg' });
     // Down: the count is unknown, so it asks first; only then it starts.
     electron.dialog.showMessageBox.mockResolvedValueOnce({ response: 0 });
-    const restarted = ipc.handlers.get('shell:localServer.restart')!({});
+    const restarted = ipc.handlers.get('shell:localServer.restart')!({
+      sender: FakeWindow.all[0]!.webContents,
+    });
     expect(status()).toEqual({ status: 'failed', error: 'weg' });
     await vi.waitFor(() => expect(status()).toEqual({ status: 'connecting', error: undefined }));
     servers.servers = [local({ status: 'failed', error: 'noch nicht', bays: [] })];
@@ -2294,7 +2317,9 @@ describe('Host: the local server in sidebar, tray and notifications (ADR 0036, s
     servers.events.changed();
     expect(host.state().localServer!.restarting).toBeUndefined();
     electron.dialog.showMessageBox.mockResolvedValueOnce({ response: 0 });
-    const restarted = ipc.handlers.get('shell:localServer.restart')!({});
+    const restarted = ipc.handlers.get('shell:localServer.restart')!({
+      sender: FakeWindow.all[0]!.webContents,
+    });
     await vi.waitFor(() => expect(host.state().localServer!.restarting).toBe(true));
     expect(host.state().localServer!.status).toBe('connected');
     finish();
@@ -2312,7 +2337,8 @@ describe('Host: the local server in sidebar, tray and notifications (ADR 0036, s
     servers.events.changed();
     let answer!: (v: { response: number }) => void;
     electron.dialog.showMessageBox.mockImplementationOnce(() => new Promise((r) => (answer = r)));
-    const restart = () => ipc.handlers.get('shell:localServer.restart')!({});
+    const restart = () =>
+      ipc.handlers.get('shell:localServer.restart')!({ sender: FakeWindow.all[0]!.webContents });
     const clicks = [restart(), restart(), restart()];
     await Promise.resolve();
     answer({ response: 0 });

@@ -6,6 +6,10 @@ All notable changes to this project. Format based on
 
 ## [Unreleased]
 
+### Security
+
+- Relay: a connection that has not signed in is dropped after 10 s, and at most 100 may wait at once; a member list's version may be at most its issue time in milliseconds, so a member can no longer sign `Number.MAX_SAFE_INTEGER` and block its own revocation (ADR 0052, also checked by every instance). Server: `/health` answers only a loopback `Host` header (DNS rebinding). Desktop: `shell:*` IPC answers only the shell window's own page.
+
 ## [0.9.5] - 2026-12-13
 
 ### Security

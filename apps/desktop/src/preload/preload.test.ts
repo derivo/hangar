@@ -31,7 +31,11 @@ const registered = (() => {
   const main = join(__dirname, '../main');
   const source = ['host.ts', 'index.ts'].map((f) => readFileSync(join(main, f), 'utf8')).join();
   const found = new Map<string, string>();
-  for (const [, kind, channel] of source.matchAll(/ipcMain\.(handle|on)\(\s*'([^']+)'/g)) {
+  // `shell:*` goes through `handleShell`/`onShell`, which check the sender.
+  expect(source).not.toMatch(/ipcMain\.(handle|on)\(\s*'shell:/);
+  for (const [, kind, channel] of source.matchAll(
+    /(?:ipcMain\.|\.)(handle|on)(?:Shell)?\(\s*'((?:shell|bay|hangar):[^']+)'/g,
+  )) {
     found.set(channel!, kind!);
   }
   return found;

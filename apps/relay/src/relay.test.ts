@@ -7,6 +7,7 @@ import {
   createIdentity,
   seal,
   signedChallenge,
+  signMemberList,
   Workspace,
   type FromRelay,
   type Identity,
@@ -14,7 +15,7 @@ import {
 } from '@hangar/relay';
 import { afterEach, describe, expect, it } from 'vitest';
 import { WebSocket } from 'ws';
-import { startRelay, type Relay } from './relay';
+import { startRelay, type Relay, type RelayOptions } from './relay';
 
 const OPERATOR = 'operator-token';
 const hasOpenssl = (() => {
@@ -39,7 +40,7 @@ const eve = createIdentity('eve');
 
 const origin = () => new URL(relay!.url).origin;
 
-async function start(now = () => Date.now()) {
+async function start(now = () => Date.now(), more: Partial<RelayOptions> = {}) {
   const dir = mkdtempSync(join(tmpdir(), 'hangar-relay-srv-'));
   const log: string[] = [];
   relay = await startRelay({
@@ -47,6 +48,7 @@ async function start(now = () => Date.now()) {
     operatorToken: OPERATOR,
     log: (l) => log.push(l),
     now,
+    ...more,
   });
   return { dir, log, file: join(dir, 'relay.json') };
 }
@@ -166,6 +168,38 @@ describe('relay: connecting', () => {
     const first = await as(anna);
     await as(anna);
     await first.closed;
+  });
+
+  it('drops a connection that does not sign in before the deadline', async () => {
+    await start(undefined, { authMs: 100 });
+    const idle = await raw();
+    const started = await raw();
+    started.send({ type: 'hello', versions: [1], identity: anna.document });
+    await started.next('challenge');
+    await Promise.all([idle.closed, started.closed]);
+    // Signed in in time: the deadline no longer applies.
+    const a = await as(anna);
+    await new Promise((r) => setTimeout(r, 200));
+    expect(a.ws.readyState).toBe(WebSocket.OPEN);
+  });
+
+  it('keeps at most a limited number of connections that have not signed in', async () => {
+    await start(undefined, { maxUnauthenticated: 2 });
+    const first = await raw();
+    await raw();
+    const third = await raw();
+    await third.closed;
+    // A connection that signs in frees its place.
+    first.send({ type: 'hello', versions: [1], identity: anna.document });
+    const { nonce } = await first.next('challenge');
+    first.send({
+      type: 'prove',
+      sig: sign(null, signedChallenge(nonce, origin()), anna.signKey).toString('base64url'),
+    });
+    await first.next('ready');
+    const fourth = await raw();
+    fourth.send({ type: 'hello', versions: [1], identity: ben.document });
+    await fourth.next('challenge');
   });
 });
 
@@ -396,6 +430,37 @@ describe('relay: refuses member lists the instances would refuse', () => {
         type: 'list',
         list: ws.next(anna, { members: [anna.document, ben.document] }),
       }),
+    ).toMatchObject({ ok: true });
+  });
+
+  it('a member cannot freeze the list at the largest version and so block its revocation', async () => {
+    const { a, b, ws } = await team();
+    expect(
+      await a.request({
+        type: 'list',
+        list: ws.next(anna, { members: [anna.document, ben.document] }),
+      }),
+    ).toMatchObject({ ok: true });
+    const list = (version: number, signer = ben, members = [anna.document, ben.document]) =>
+      signMemberList(
+        {
+          workspace: 'team',
+          version,
+          issued: new Date().toISOString(),
+          members,
+          revoked: signer === ben ? [] : [ben.fingerprint],
+        },
+        signer,
+      );
+    expect(await b.request({ type: 'list', list: list(Number.MAX_SAFE_INTEGER) })).toMatchObject({
+      ok: false,
+      error: 'Invalid member list',
+    });
+    // The highest version allowed now (the issue time in ms) does not block the revocation.
+    const highest = list(Date.now() - 1000);
+    expect(await b.request({ type: 'list', list: highest })).toMatchObject({ ok: true });
+    expect(
+      await a.request({ type: 'list', list: list(highest.version + 1, anna, [anna.document]) }),
     ).toMatchObject({ ok: true });
   });
 
