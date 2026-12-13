@@ -1,6 +1,7 @@
 import { execFileSync } from 'node:child_process';
 import { sign } from 'node:crypto';
 import { mkdtempSync, readFileSync, statSync } from 'node:fs';
+import { connect } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import {
@@ -582,6 +583,35 @@ describe('relay: review of phase 15', () => {
     c.ws.send('x'.repeat(2 * 1024 * 1024));
     await c.closed;
     // Still serving: a new instance connects.
+    expect((await as(anna)).ready).toEqual({ type: 'ready', workspaces: [] });
+  });
+
+  it('survives a broken frame sent along with the upgrade while the address is full', async () => {
+    await start(undefined, { maxWaiting: 1 });
+    const idle = await raw();
+    const { port } = new URL(relay!.url);
+    const socket = connect(Number(port), '127.0.0.1');
+    socket.on('error', () => {});
+    // Read what comes (the 101): a paused socket never sees the close.
+    socket.resume();
+    const closed = new Promise((r) => socket.once('close', r));
+    socket.write(
+      [
+        'GET / HTTP/1.1',
+        `Host: 127.0.0.1:${port}`,
+        'Upgrade: websocket',
+        'Connection: Upgrade',
+        'Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==',
+        'Sec-WebSocket-Version: 13',
+        '',
+        '',
+      ].join('\r\n'),
+    );
+    // Reserved opcode 3, masked, no payload: the receiver fails on it.
+    socket.write(Buffer.from([0x83, 0x80, 0, 0, 0, 0]));
+    await closed;
+    idle.ws.close();
+    await idle.closed;
     expect((await as(anna)).ready).toEqual({ type: 'ready', workspaces: [] });
   });
 

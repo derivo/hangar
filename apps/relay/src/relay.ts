@@ -137,6 +137,9 @@ export async function startRelay(options: RelayOptions): Promise<Relay> {
   const wss = new WebSocketServer({ server: http, maxPayload: MAX_MESSAGE_BYTES });
 
   wss.on('connection', (ws, req) => {
+    // A broken or oversized frame ends in an error event, even one sent along with the upgrade
+    // of a connection dropped below; without a listener it would end the process.
+    ws.on('error', () => ws.terminate());
     // Per address, not in total: one source cannot lock everyone else out.
     const address = req.socket.remoteAddress ?? '';
     const count = waiting.get(address) ?? 0;
@@ -155,8 +158,6 @@ export async function startRelay(options: RelayOptions): Promise<Relay> {
     let identity: IdentityDocument | undefined;
     let me: string | undefined;
     const send = (m: FromRelay) => void push(ws, m);
-    // An oversized frame ends in an error event; without a listener it would end the process.
-    ws.on('error', () => ws.terminate());
     const fail = (message: string) => {
       send({ type: 'error', message });
       ws.close();
