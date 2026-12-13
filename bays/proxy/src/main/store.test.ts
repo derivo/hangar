@@ -724,3 +724,18 @@ describe('FlowStore after the review (docs/reviews/2026-12-01-proxy-flow-store.m
     expect(store.counters('dev.hangar.agents/s1').bytesUp).toBe(451);
   });
 });
+
+describe('FlowStore after the final review (docs/reviews/2026-12-06-proxy-final-review.md)', () => {
+  it('8: many small chunks of an unfinished SSE event do not keep one entry each', () => {
+    const { store, request, response } = setup();
+    request('a');
+    response('a', { headers: [['content-type', 'text/event-stream']] });
+    const n = 65_536;
+    for (let i = 0; i < n; i++)
+      store.receive({ type: 'stream.chunk', id: 'a', direction: 'down', data: b64('x') });
+    // Each entry costs far more heap than its one byte (review: 800 000 bytes, 4.5 MB).
+    expect(store.get('a')!.ssePending.length).toBeLessThanOrEqual(n / 64 + 64);
+    store.receive({ type: 'stream.chunk', id: 'a', direction: 'down', data: b64('\n\n') });
+    expect(store.get('a')!.messages.map((m) => m.data.toString())).toEqual(['x'.repeat(n)]);
+  });
+});

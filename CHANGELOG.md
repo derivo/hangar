@@ -15,6 +15,7 @@ All notable changes to this project. Format based on
 
 - Proxy bay (roadmap step 8, plan C): deactivating the bay while a CA renewal or a restart for changed engine settings runs no longer leaves mitmdump running; `deactivate` stops the engine after them, and a waiting `proxy.env` with a cached port fails with "Proxy bay stopped" instead of binding again.
 - Proxy bay (roadmap step 8, plan A): a WebSocket message of many empty fragments now hits the 16 MB limit (each fragment counts 256 bytes); HTTP/2 and 3 request bodies without a length are streamed for every method, not buffered whole for `GET`, `HEAD` and `OPTIONS`; a listener that does not come up within 4 s is removed again; at most 1 000 commands await a reply in the bay and run at once in the addon; a failed request's streamed or completely sent bytes now count in the session's counters (a buffered body cut off midway still counts 0).
+- Proxy bay (roadmap step 8, plan B): HAR export decodes `gzip`, `deflate` and `br` response bodies (at most 64 MB per export) as HAR 1.2 expects; a cut, broken, too big or otherwise encoded body stays as sent and its `content.comment` says why. Many small chunks of an unfinished SSE event no longer keep one entry each (every 64 are merged).
 
 ## [0.9.4] - 2026-12-07
 

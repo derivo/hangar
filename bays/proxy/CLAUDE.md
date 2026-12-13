@@ -4,7 +4,7 @@ Purpose: runs mitmproxy (`mitmdump`) as a local intercepting proxy for watched
 agent sessions and shows their traffic per project and session (ADR 0049,
 steps in `docs/roadmap.md`, "Proxy bay"). Steps 1–7 done (ADR 0049 accepted
 2026-12-06), step 8 (hardening, the open findings of the final review) open, its plans A
-(addon), D (Windows) and C (lifecycle) done: the engine (step 2), watched sessions through it (step 3), the flow
+(addon), D (Windows), B (store and HAR) and C (lifecycle) done: the engine (step 2), watched sessions through it (step 3), the flow
 store with `flow.list` and `flow.get` for agents (step 4), the flow view (step 5),
 HAR export, pass-through and CA renewal (step 6); final review in step 7
 (`docs/reviews/2026-12-06-proxy-final-review.md`).
@@ -23,7 +23,8 @@ HAR export, pass-through and CA renewal (step 6); final review in step 7
   once `deactivate` began (a cached rebind fails with `Proxy bay stopped`).
 - `src/main/store.ts` – `FlowStore`: ring buffer by count and bytes, flows by
   id, bodies, stream chunks and messages up to 1 MB per direction and 10 000
-  messages per flow (SSE split into events unless compressed), classes by
+  messages per flow (SSE split into events unless compressed; every 64 chunks of an
+  unfinished event are merged into one string), classes by
   `rules` (first match), counters per session key, pause rows, new and changed
   flows to the UI every 250 ms. Open flows that are evicted stay as small
   orphans (at most 10 000) so their end still counts bytes and errors.
@@ -33,7 +34,11 @@ HAR export, pass-through and CA renewal (step 6); final review in step 7
   carries the bodies warning; `redirectURL` is the `Location` header. Not stored, so not
   exported: `httpVersion` (empty) and timings other than `wait`. A binary request body is
   base64 in `postData.text` with `comment: 'base64'` (HAR 1.2 has no encoding field
-  there). Compressed bodies are exported as sent, not decoded (open, review 2026-12-06).
+  there). `gzip`, `deflate` and `br` response bodies are decoded (`compression` = bytes
+  saved), at most 64 MB decoded per export; a cut, broken, too big or otherwise encoded
+  body stays as sent with `content.comment` `Not decoded (<encoding>)[: cut|broken|too big]`.
+  Not done: transcoding a non-UTF-8 `charset` (UTF-16 bytes that are valid UTF-8 pass as
+  text); request bodies stay as sent.
 - `src/main/sessions.ts` – project, name, color, status, agent and
   `watchActive` per session key from `session.info`, at most every 5 s; an
   ended session keeps its last values.

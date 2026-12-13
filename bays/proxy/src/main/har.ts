@@ -1,5 +1,6 @@
 // HAR 1.2 export of stored flows (ADR 0049, "Export"): redacted as stored, bodies as kept.
 import { isUtf8 } from 'node:buffer';
+import { brotliDecompressSync, gunzipSync, inflateRawSync, inflateSync } from 'node:zlib';
 import type { FlowStore, StoredFlow } from './store';
 
 /** In the file as `log.comment`; the UI shows the same warning before saving. */
@@ -13,7 +14,45 @@ const header = (headers: [string, string][], name: string) =>
 const text = (buf: Buffer) =>
   isUtf8(buf) ? { text: buf.toString('utf8') } : { text: buf.toString('base64'), b64: true };
 
-function entry(store: FlowStore, f: StoredFlow) {
+/** Decoded bytes per export at most: a small body may inflate to gigabytes. */
+export const DECODE_LIMIT = 64 * 1024 * 1024;
+
+const DECODERS: Record<string, (buf: Buffer, o: { maxOutputLength: number }) => Buffer> = {
+  gzip: gunzipSync,
+  'x-gzip': gunzipSync,
+  br: brotliDecompressSync,
+  // Some servers send raw deflate without the zlib header.
+  deflate: (buf, o) => {
+    try {
+      return inflateSync(buf, o);
+    } catch (e) {
+      if (e instanceof RangeError) throw e;
+      return inflateRawSync(buf, o);
+    }
+  },
+};
+
+/** The body decoded as HAR 1.2 expects it; a body that cannot be decoded stays as sent, named. */
+function decode(body: Buffer, f: StoredFlow, budget: { left: number }) {
+  const encoding = header(f.responseHeaders, 'content-encoding').trim().toLowerCase();
+  if (['', 'identity'].includes(encoding)) return { body };
+  const decoder = Object.hasOwn(DECODERS, encoding) ? DECODERS[encoding] : undefined;
+  const not = `Not decoded (${encoding})`;
+  if (!decoder) return { body, comment: not };
+  if (f.truncated.down) return { body, comment: `${not}: cut` };
+  try {
+    const decoded = decoder(body, { maxOutputLength: Math.max(budget.left, 1) });
+    budget.left -= decoded.length;
+    return { body: decoded, compression: decoded.length - body.length };
+  } catch (e) {
+    const big = e instanceof RangeError;
+    // It inflated the whole rest before it failed: later bodies must not do that again.
+    if (big) budget.left = 0;
+    return { body, comment: `${not}: ${big ? 'too big' : 'broken'}` };
+  }
+}
+
+function entry(store: FlowStore, f: StoredFlow, budget: { left: number }) {
   const summary = store.summary(f);
   // A CONNECT row (tunnel, failed TLS) has `host:port` as its URL; IPv6 goes in brackets.
   const at = f.url.lastIndexOf(':');
@@ -33,7 +72,9 @@ function entry(store: FlowStore, f: StoredFlow) {
   const sse = f.messages
     .filter((m) => m.kind === 'sse')
     .flatMap((m) => [m.data, Buffer.from('\n\n')]);
-  const body = f.responseBody?.length ? f.responseBody : sse.length ? Buffer.concat(sse) : null;
+  const sent = f.responseBody?.length ? f.responseBody : sse.length ? Buffer.concat(sse) : null;
+  const decoded = sent && f.responseBody ? decode(sent, f, budget) : { body: sent };
+  const body = decoded.body;
   const down = body ? text(body) : undefined;
   const ws = f.messages.filter((m) => m.kind !== 'sse');
   const time = f.durationMs ?? 0;
@@ -65,9 +106,11 @@ function entry(store: FlowStore, f: StoredFlow) {
       headers: pairs(f.responseHeaders),
       content: {
         size: body?.length ?? 0,
+        ...('compression' in decoded && { compression: decoded.compression }),
         mimeType: header(f.responseHeaders, 'content-type'),
         ...(down && { text: down.text }),
         ...(down?.b64 && { encoding: 'base64' }),
+        ...('comment' in decoded && { comment: decoded.comment }),
       },
       redirectURL: header(f.responseHeaders, 'location'),
       headersSize: -1,
@@ -94,14 +137,15 @@ function entry(store: FlowStore, f: StoredFlow) {
   };
 }
 
-/** A HAR 1.2 document of `flows`, oldest first. */
-export function har(store: FlowStore, flows: StoredFlow[], version: string) {
+/** A HAR 1.2 document of `flows`, oldest first; bodies decoded up to `limit` bytes in all. */
+export function har(store: FlowStore, flows: StoredFlow[], version: string, limit = DECODE_LIMIT) {
+  const budget = { left: limit };
   return {
     log: {
       version: '1.2',
       creator: { name: 'Hangar', version },
       comment: BODY_WARNING,
-      entries: [...flows].sort((a, b) => a.time - b.time).map((f) => entry(store, f)),
+      entries: [...flows].sort((a, b) => a.time - b.time).map((f) => entry(store, f, budget)),
     },
   };
 }

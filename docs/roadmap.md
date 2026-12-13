@@ -1205,7 +1205,8 @@ Open from its Codex pass: A2 (a buffered body cut off midway counts 0 bytes) and
   installation was not checked (no Windows machine), the CI test starts from a folder everyone
   may read.
 
-**B – store and HAR** (`store.ts`, `har.ts`)
+**B – store and HAR** (`store.ts`, `har.ts`) – **done** 2026-12-13: one red test per finding in
+`store.test.ts` and `har.test.ts`; record `docs/reviews/2026-12-13-proxy-store-har.md`.
 
 - #8: unfinished SSE events keep one array entry per chunk; only payload bytes count against
   the 1 MB budget. Merge small pending chunks or count their overhead.
