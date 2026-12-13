@@ -1158,10 +1158,12 @@ describe('restore after restart', () => {
   it('refuses new work once 100 tasks wait, instead of letting the queue grow', async () => {
     const manager = new SessionManager(deps);
     const project = await manager.addProject(repo);
+    // The port promise exists before createSession runs: `serial` counts the task at once, and
+    // release works however long `git worktree add` takes (over 1 s on Windows CI).
     let release: (port: number) => void = () => {};
-    deps.allocatePort.mockImplementationOnce(() => new Promise((r) => (release = r)));
+    const port = new Promise<number>((r) => (release = r));
+    deps.allocatePort.mockImplementationOnce(() => port);
     const first = manager.createSession(project.id);
-    await vi.waitFor(() => expect(deps.allocatePort).toHaveBeenCalled());
     const waiting = Array.from({ length: 99 }, () =>
       manager.removeProject('nope').catch(() => undefined),
     );
