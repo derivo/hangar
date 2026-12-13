@@ -586,8 +586,14 @@ after a cold start`: a stored watched session restores with proxy variables
 - **Proxy bay, hardening plan A** (roadmap step 8, findings #2, #3, #5, #6, #9, #16, #17,
   2026-12-09): one test per finding that failed before the fix, in
   `engine.integration.test.ts` ("addon hardening with a real mitmdump", mitmdump 12.3.1)
-  and `protocol.test.ts`. Plans D, B and C are open. Review:
+  and `protocol.test.ts`. Plan C is open. Review:
   `docs/reviews/2026-12-09-proxy-addon-hardening.md`.
+- **Proxy bay, step 8 plan B – store and HAR** (findings 8 and 10, 2026-12-13):
+  `store.test.ts` "8: many small chunks of an unfinished SSE event do not keep one entry
+  each" and `har.test.ts` ("10: …": `gzip`, `deflate` with and without zlib header, `br`
+  decoded; cut, broken, too big, unknown and chained encodings kept as sent with a comment;
+  64 MB decode budget per export). Request bodies are still exported as sent. Review:
+  `docs/reviews/2026-12-13-proxy-store-har.md`.
 - **Proxy bay, documentation and final review** (ADR 0049 accepted, step 7, 2026-12-06):
   Codex review of the whole feature plus a security pass,
   `docs/reviews/2026-12-06-proxy-final-review.md`: 18 findings, 6 fixed test-first (tests
