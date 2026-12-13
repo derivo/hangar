@@ -183,23 +183,28 @@ describe('relay: connecting', () => {
     expect(a.ws.readyState).toBe(WebSocket.OPEN);
   });
 
-  it('keeps at most a limited number of connections that have not signed in', async () => {
-    await start(undefined, { maxUnauthenticated: 2 });
-    const first = await raw();
+  it('keeps at most a few connections per address that are in no workspace yet', async () => {
+    await start(undefined, { maxWaiting: 2 });
+    const first = await as(anna);
     await raw();
-    const third = await raw();
-    await third.closed;
-    // A connection that signs in frees its place.
-    first.send({ type: 'hello', versions: [1], identity: anna.document });
-    const { nonce } = await first.next('challenge');
-    first.send({
-      type: 'prove',
-      sig: sign(null, signedChallenge(nonce, origin()), anna.signKey).toString('base64url'),
-    });
-    await first.next('ready');
-    const fourth = await raw();
-    fourth.send({ type: 'hello', versions: [1], identity: ben.document });
-    await fourth.next('challenge');
+    // Signed in with any key, but in no workspace: still counts.
+    const full = await raw();
+    await full.closed;
+    expect(
+      await first.request({
+        type: 'create',
+        workspace: 'team',
+        token: OPERATOR,
+        list: Workspace.found('team', anna).list,
+      }),
+    ).toMatchObject({ ok: true });
+    // A member frees its place, at once and when it signs in again.
+    const again = await as(anna);
+    await first.closed;
+    await as(ben);
+    const dropped = await raw();
+    await dropped.closed;
+    expect(again.ws.readyState).toBe(WebSocket.OPEN);
   });
 });
 

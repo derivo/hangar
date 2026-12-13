@@ -96,7 +96,7 @@ manual step is needed. pnpm reports ignored build scripts of
   navigation guard (#29) and the bridge's Origin check and pairing limit
   (#30) are fixed, and so are, in branch `fix/relay-server-hardening`
   (review `docs/reviews/2026-12-13-relay-server-hardening.md`): the relay's
-  sign-in deadline (10 s) and cap (100 connections waiting to sign in), the
+  sign-in deadline (10 s) and cap (10 connections per address in no workspace), the
   loopback `Host` check of the server's `/health`, the member list version
   bounded by its issue time (ADR 0052) and the sender check of the `shell:*`
   IPC handlers. Open, needs a decision on the trust model: a revoked member

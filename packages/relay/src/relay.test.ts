@@ -425,15 +425,13 @@ describe('Workspace member list', () => {
     expect(() => ws.accept(signMemberList(content(start + 1), ben), now)).toThrow(
       'invalid version',
     );
-    ws.accept(signMemberList(content(start, start + 5 * 60 * 1000), ben), now);
-    const later = start + 5 * 60 * 1000 + 1;
-    ws.accept(
-      signMemberList(
-        { ...content(later, later), members: [anna.document], revoked: [ben.fingerprint] },
-        anna,
-      ),
-      new Date(later),
-    );
+    const ahead = start + 5 * 60 * 1000;
+    ws.accept(signMemberList(content(ahead, ahead), ben), now);
+    // The highest version ben may sign blocks the next one for at most the clock tolerance.
+    const revoke = { members: [anna.document], revoked: [ben.fingerprint] };
+    expect(() => ws.draft(anna, revoke, now)).not.toThrow();
+    expect(() => ws.next(anna, revoke, new Date(ahead))).toThrow('invalid version');
+    ws.next(anna, revoke, new Date(ahead + 1));
     expect(ws.list.revoked).toEqual([ben.fingerprint]);
   });
 
