@@ -228,7 +228,8 @@ the server stops and starts.
   (`agent-config.ts`).
 - Starts the user's default shell as a login shell (`-l`) through node-pty:
   `$SHELL`, otherwise the account shell, otherwise `/bin/sh`; on Windows
-  `COMSPEC` or `powershell.exe`. Terminal size initially 100 × 30.
+  `COMSPEC` or `powershell.exe`. A new session from the UI starts in the first size
+  its terminal sends (at most 1 s later), others in 100 × 30 until a resize.
 - Registers the session with the MCP server (`ctx.registerAgentSession`); this
   creates a new token, and an old one becomes invalid.
 - Environment: process environment, on top of it the variables of the session,

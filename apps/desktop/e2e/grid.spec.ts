@@ -180,7 +180,7 @@ test('a smaller window shrinks the fields instead of scrolling, down to 30 × 4 
   }
 });
 
-test('a new session sends its shell the size of its field only, no size from before the first fit', async () => {
+test('a new session starts its shell in the size of its field, no size from before the first fit', async () => {
   const repo = createRepo('firstfit');
   // Scroll bars that take room (macOS "always", as on CI): the terminal's default 80 × 24
   // overflowing its field made a scroll bar appear, so the first fit measured 2 columns and
@@ -191,6 +191,7 @@ test('a new session sends its shell the size of its field only, no size from bef
     args: ['-AppleShowScrollBars', 'Always'],
   });
   const resizes: string[] = [];
+  const starts: string[] = [];
   let partial = '';
   // A chunk may end inside a line: only complete lines count.
   app.process().stderr?.on('data', (chunk: Buffer) => {
@@ -199,6 +200,8 @@ test('a new session sends its shell the size of its field only, no size from bef
     for (const line of lines) {
       const m = /\[agents\] session \S+: resize (\d+x\d+)$/.exec(line);
       if (m) resizes.push(m[1]!);
+      const s = /\[agents\] session \S+: shell starts at (\d+x\d+)$/.exec(line);
+      if (s) starts.push(s[1]!);
     }
   });
   try {
@@ -218,6 +221,65 @@ test('a new session sends its shell the size of its field only, no size from bef
     // The fit that set the terminal's rows also sent them: wait until that size arrived.
     await expect.poll(() => resizes.at(-1)?.split('x')[1]).toBe(String(rows));
     expect(new Set(resizes).size, `sizes sent: ${resizes.join(', ')}`).toBe(1);
+    // The shell starts in that size, not in 100 × 30 until the first resize: the size the
+    // terminal sends first is what starts it, so it is still sent once and never changes.
+    expect(starts).toEqual([resizes[0]]);
+  } finally {
+    await app.close();
+  }
+});
+
+test('open forms above the terminal count toward the minimum size of a field', async () => {
+  const repo = createRepo('gridform');
+  const { app, shell } = await launch({ bayDirs: [repoBays], env: agentsEnv() });
+  try {
+    await app.evaluate(
+      ({ BrowserWindow }, b) => BrowserWindow.getAllWindows()[0]!.setBounds(b),
+      BOUNDS,
+    );
+    await shell.getByRole('button', { name: 'Agents' }).click();
+    const bay = await bayPage(app, 'agents/dist/ui');
+    await mockFolderPicker(app, repo);
+    await bay.getByRole('button', { name: 'Projekt hinzufügen' }).click();
+    await bay.getByRole('button', { name: 'Neue Session in gridform' }).click();
+    const grid = bay.locator('.grid');
+    const before = Number(await grid.getAttribute('data-min-height'));
+
+    // Opened by keyboard; the form stays open while the terminal has the focus.
+    await field(bay, 1).getByRole('button', { name: 'Job planen' }).focus();
+    await bay.keyboard.press('Enter');
+    const form = field(bay, 1).getByRole('form', { name: 'Job planen' });
+    await expect(form.getByRole('textbox', { name: 'Befehl' })).toBeVisible();
+    await expect
+      .poll(async () => Number(await grid.getAttribute('data-min-height')))
+      .toBeGreaterThan(before);
+
+    // A field of exactly the minimum size still holds 60 × 16 characters below the form
+    // (the form wraps at the minimum width, so the height follows the measured minimum).
+    await expect(async () => {
+      await bay.evaluate(() => {
+        const grid = document.querySelector<HTMLElement>('.grid')!;
+        const one = document.querySelector<HTMLElement>('[aria-label="Feld 1"]')!;
+        one.style.width = `${grid.dataset.minWidth}px`;
+        one.style.height = `${grid.dataset.minHeight}px`;
+      });
+      await typeIn(bay, 1, 'clear; stty size\n');
+      const [rows, cols] = (await screenOf(bay, 1).innerText()).trim().split(/\s+/).map(Number);
+      expect(rows).toBeGreaterThanOrEqual(16);
+      expect(cols).toBeGreaterThanOrEqual(60);
+    }).toPass({ timeout: 10_000 });
+    await expect(form).toBeVisible();
+
+    for (const colorScheme of ['light', 'dark'] as const) {
+      await bay.emulateMedia({ colorScheme });
+      expect(await violations(bay), `grid with job form (${colorScheme})`).toEqual([]);
+    }
+
+    // Closed again by keyboard, the minimum drops back.
+    await form.getByRole('button', { name: 'Abbrechen' }).focus();
+    await bay.keyboard.press('Enter');
+    await expect(form).toHaveCount(0);
+    await expect.poll(async () => Number(await grid.getAttribute('data-min-height'))).toBe(before);
   } finally {
     await app.close();
   }

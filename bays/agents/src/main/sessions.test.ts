@@ -18,6 +18,7 @@ import {
   HELD_INPUT_MS,
   PENDING_INPUT_LIMIT,
   SCROLLBACK_LIMIT,
+  SIZE_WAIT_MS,
   SessionManager,
   trimScrollback,
   validateEnv,
@@ -29,7 +30,7 @@ import {
 import { gitEnv } from './git';
 import { createTempRepo, PLAIN_SHELL, WIN } from './test-repo';
 import { fakeSpawn } from './test-pty';
-import type { EnvValue } from './types';
+import type { EnvValue, StateView } from './types';
 
 let deps: ManagerDeps & {
   spawn: ReturnType<typeof fakeSpawn>;
@@ -282,6 +283,70 @@ describe('sessions', () => {
     answer({ GITHUB_TOKEN: 'x' });
     await vi.waitFor(() => expect(deps.spawn.all).toHaveLength(2));
     expect(deps.spawn.all[1]!.size).toEqual([180, 90]);
+  });
+
+  it('starts the shell of a new UI session in the first size its terminal sends', async () => {
+    const manager = new SessionManager(deps);
+    const project = await manager.addProject(repo);
+    const session = await manager.createSession(project.id, {}, 'project', true);
+    // No shell yet, but no "shell ended" either: the session is starting.
+    expect(deps.spawn.all).toHaveLength(0);
+    expect(manager.view().sessions[0]!.running).toBe(true);
+    manager.input(session.id, 'ls\r');
+    manager.resize(session.id, 74, 20);
+    await vi.waitFor(() => expect(deps.spawn.all).toHaveLength(1));
+    const pty = deps.spawn.all[0]!;
+    expect(pty.size).toEqual([74, 20]);
+    // Keys typed meanwhile go in once the shell printed.
+    pty.emitData('$ ');
+    expect(pty.written).toEqual(['ls\r']);
+  });
+
+  it('does not show a new UI session as starting once its password failed', async () => {
+    deps.resolveSecrets = vi.fn(async () => Promise.reject(new Error('no vault')));
+    const manager = new SessionManager(deps);
+    const project = await manager.addProject(repo);
+    const session = await manager.createSession(
+      project.id,
+      { TOKEN: { secret: 'GITHUB_TOKEN' } },
+      'project',
+      true,
+    );
+    await vi.waitFor(() =>
+      expect(deps.emit).toHaveBeenCalledWith('session.exit', { id: session.id, exitCode: -1 }),
+    );
+    expect(manager.view().sessions[0]!.running).toBe(false);
+    // The UI hears it too (it ignores session.exit): the pane offers the restart.
+    const states = deps.emit.mock.calls.filter(([name]) => name === 'state');
+    expect((states.at(-1)![1] as StateView).sessions[0]!.running).toBe(false);
+    expect(deps.spawn.all).toHaveLength(0);
+  });
+
+  it('ends the size wait of a new UI session on a restart', async () => {
+    const manager = new SessionManager(deps);
+    const project = await manager.addProject(repo);
+    const session = await manager.createSession(project.id, {}, 'project', true);
+    manager.restart(session.id);
+    expect(deps.spawn.all).toHaveLength(1);
+    // The restarted shell ends at once: ended, not still waiting for a size.
+    deps.spawn.all[0]!.emitExit(1);
+    expect(manager.view().sessions[0]!.running).toBe(false);
+  });
+
+  it('starts a new UI session in the default size when its terminal sends none', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout'] });
+    try {
+      const manager = new SessionManager(deps);
+      const project = await manager.addProject(repo);
+      const closed = await manager.createSession(project.id, {}, 'project', true);
+      await manager.createSession(project.id, {}, 'project', true);
+      await manager.closeSession(closed.id);
+      await vi.advanceTimersByTimeAsync(SIZE_WAIT_MS);
+      // Only the open session got a shell.
+      expect(deps.spawn.all.map((p) => p.size)).toEqual([[100, 30]]);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('applies the status heuristic: output → working, 30 s quiet → idle', async () => {

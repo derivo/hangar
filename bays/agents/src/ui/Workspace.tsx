@@ -49,6 +49,8 @@ export function Workspace({ state, grid, api, terminals, run, ...props }: Props)
   const [cell, setCell] = useState<Size>(FALLBACK_CELL);
   const [gap, setGap] = useState(0);
   const fullId = useId();
+  // Open forms and handover text per session (`SessionPane`); the tallest counts for every field.
+  const [extras, setExtras] = useState<Record<string, number>>({});
 
   useLayoutEffect(() => {
     const el = gridRef.current!;
@@ -69,9 +71,13 @@ export function Workspace({ state, grid, api, terminals, run, ...props }: Props)
   }, []);
 
   const chrome = useHeaderCollapsed() ? CHROME_COLLAPSED : CHROME;
+  const extra = Math.max(
+    0,
+    ...grid.fields.map((id) => (id && !props.undocked.includes(id) && extras[id]) || 0),
+  );
   const fieldSize = (columns: number, rows: number): Size => ({
     width: columns * cell.width + chrome.width,
-    height: rows * cell.height + chrome.height,
+    height: rows * cell.height + chrome.height + extra,
   });
   const min = fieldSize(MIN_COLUMNS, MIN_ROWS);
   const floor = fieldSize(SHRUNK_COLUMNS, SHRUNK_ROWS);
@@ -155,6 +161,11 @@ export function Workspace({ state, grid, api, terminals, run, ...props }: Props)
                   run={run}
                   request={props.request?.id === session.id ? props.request : undefined}
                   onRequestDone={props.onRequestDone}
+                  onExtraHeight={(height) =>
+                    setExtras((e) =>
+                      e[session.id] === height ? e : { ...e, [session.id]: height },
+                    )
+                  }
                   windowAction={
                     <button
                       type="button"
