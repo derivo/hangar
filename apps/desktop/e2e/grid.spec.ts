@@ -146,7 +146,7 @@ test('a smaller window shrinks the fields instead of scrolling, down to 30 × 4 
       bay.evaluate(() => {
         const grid = document.querySelector<HTMLElement>('.grid')!;
         const box = grid.getBoundingClientRect();
-        const fields = [...grid.children] as HTMLElement[];
+        const fields = [...grid.querySelectorAll<HTMLElement>('.field')];
         return {
           count: fields.length,
           inside: fields.every((f) => {

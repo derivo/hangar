@@ -862,6 +862,13 @@ after a cold start`: a stored watched session restores with proxy variables
   100 × 30 (`sessions.test.ts`, `grid.spec.ts` "a new session starts its shell in the size
   of its field": the shell start equals the one size sent). Restored sessions and handovers
   still start at 100 × 30. Review: `docs/reviews/2026-12-13-agents-grid-limits.md`.
+- **Column dividers in the grid** (2026-12-15, ADR 0053): a `separator` between columns
+  resizes its two neighbours (drag, arrows, Home/End, double click for equal widths),
+  never below a 60-character field; the shells get one new size on release. Weights in
+  `localStorage` `columnWidths`, kept after a restart. Unit `grid.test.ts` "column widths";
+  E2E `grid-splitter.spec.ts` (6 tests: drag + restart, keyboard + axe light and dark 0
+  findings, minimum, double click, three fields, one resize per shell after the drag).
+  Rows have no dividers. Review: `docs/reviews/2026-12-15-agents-pane-splitter.md`.
 - **Fixed tree header and counts** (2026-11-07): "Add project" stays at the
   top and the session counts at the bottom while the projects scroll; Tab and
   Shift+Tab scroll the focus clear of both (`scroll-padding-block`, WCAG
@@ -989,7 +996,7 @@ session shell, black-orange UI, shortcuts, multiple clicks, server
 in operation, workspaces in the UI, handovers, manifest permissions,
 `.bay` packages, installing and rolling back, status "waiting on background",
 agent bay in the local server, board bay, sort the sidebar, documentation in
-English, projects without Git. Open from 0012: the
+English, projects without Git, column dividers in the grid (0053). Open from 0012: the
 index on GitHub Releases (phase 21). Concepts:
 [concept-relay.md](concept-relay.md), [concept-registry.md](concept-registry.md),
 [concept-server.md](concept-server.md); Codex review of the concepts in

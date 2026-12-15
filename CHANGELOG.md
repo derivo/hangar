@@ -6,6 +6,10 @@ All notable changes to this project. Format based on
 
 ## [Unreleased]
 
+### Added
+
+- Agent bay: a divider between fields side by side resizes the two neighbouring columns (ADR 0053). Drag it, or focus it and use the arrow keys and Home/End; a double click gives all columns equal widths. No field gets narrower than 60 characters, the shells get their new size when the drag ends, and the widths are kept as shares across window resizes and restarts.
+
 ### Fixed
 
 - Agent bay: open "Environment variables"/"Schedule job" forms and handover text above a terminal now count toward the minimum size of a grid field, so a field of the minimum size still holds 60 × 16 characters below them (the tallest open content counts for every field).

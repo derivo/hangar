@@ -1,7 +1,16 @@
 import { useId, useLayoutEffect, useRef, useState } from 'react';
 import type { StateView } from '../main/types';
 import type { AgentsApi } from './api';
-import { capacity, layout, type Grid, type Size } from './grid';
+import {
+  capacity,
+  columnWeights,
+  columnWidths,
+  dividerRange,
+  layout,
+  moveDivider,
+  type Grid,
+  type Size,
+} from './grid';
 import { sessionName, t } from './messages';
 import { SessionPane, useHeaderCollapsed, type PaneRequest } from './SessionPane';
 import type { TerminalRegistry } from './terminals';
@@ -22,6 +31,18 @@ const CHROME = { width: 60, height: 280 };
 const CHROME_COLLAPSED = { width: 60, height: 158 };
 // Cell size when the font cannot be measured (tests).
 const FALLBACK_CELL = { width: 8, height: 16 };
+// Column widths set with the dividers, kept in the bay's storage like the grid (ADR 0053).
+const COLUMN_WIDTHS = 'columnWidths';
+// An arrow key moves a divider by this many terminal characters.
+const STEP_COLUMNS = 4;
+
+function savedWidths(): unknown {
+  try {
+    return JSON.parse(localStorage.getItem(COLUMN_WIDTHS) ?? '');
+  } catch {
+    return undefined;
+  }
+}
 
 interface Props {
   state: StateView;
@@ -51,6 +72,11 @@ export function Workspace({ state, grid, api, terminals, run, ...props }: Props)
   const fullId = useId();
   // Open forms and handover text per session (`SessionPane`); the tallest counts for every field.
   const [extras, setExtras] = useState<Record<string, number>>({});
+  const [saved, setSaved] = useState(savedWidths);
+  // While a divider is dragged it only moves itself; the fields (and so the shells) follow on
+  // release, so a drag sends each shell one new size instead of one per mouse move.
+  const [drag, setDrag] = useState<{ index: number; offset: number } | null>(null);
+  const dragStart = useRef<number | null>(null);
 
   useLayoutEffect(() => {
     const el = gridRef.current!;
@@ -88,6 +114,15 @@ export function Workspace({ state, grid, api, terminals, run, ...props }: Props)
   const { columns, rows } = layout(count, slotArea, slot);
   const full = count >= capacity(slotArea, slot);
   const several = count > 1;
+  const weights = columnWeights(saved, columns);
+  const widths = columnWidths(weights, area.width - gap * (columns - 1), floor.width);
+  const saveWidths = (next: number[] | undefined) => {
+    setSaved(next);
+    if (next) localStorage.setItem(COLUMN_WIDTHS, JSON.stringify(next));
+    else localStorage.removeItem(COLUMN_WIDTHS);
+  };
+  const moveTo = (index: number, left: number) =>
+    saveWidths(moveDivider(widths, index, left, min.width));
 
   return (
     <div className="workspace">
@@ -115,7 +150,7 @@ export function Workspace({ state, grid, api, terminals, run, ...props }: Props)
         data-min-height={min.height}
         style={{
           // The minimum only limits "Add field"; fields that no longer fit shrink to `floor`.
-          gridTemplateColumns: `repeat(${columns}, minmax(${floor.width}px, 1fr))`,
+          gridTemplateColumns: weights.map((w) => `minmax(${floor.width}px, ${w}fr)`).join(' '),
           gridTemplateRows: `repeat(${rows}, minmax(${floor.height}px, 1fr))`,
         }}
       >
@@ -188,6 +223,73 @@ export function Workspace({ state, grid, api, terminals, run, ...props }: Props)
                 </div>
               )}
             </div>
+          );
+        })}
+        {widths.slice(0, -1).map((left, index) => {
+          const range = dividerRange(widths, index, min.width);
+          const percent = (w: number) => Math.round((w / (left + widths[index + 1]!)) * 100);
+          const dragged = drag?.index === index;
+          return (
+            <div
+              key={`divider-${index}`}
+              role="separator"
+              tabIndex={0}
+              className="divider"
+              aria-orientation="vertical"
+              aria-label={t.divider(index + 1, index + 2)}
+              title={t.dividerHint}
+              aria-valuenow={percent(left)}
+              aria-valuemin={percent(range.min)}
+              aria-valuemax={percent(range.max)}
+              data-dragging={dragged ? '' : undefined}
+              style={{
+                gridColumn: index + 2,
+                gridRow: '1 / -1',
+                transform: dragged ? `translateX(${drag.offset}px)` : undefined,
+              }}
+              onKeyDown={(e) => {
+                const step = STEP_COLUMNS * cell.width;
+                const to: Record<string, number> = {
+                  ArrowLeft: left - step,
+                  ArrowRight: left + step,
+                  Home: range.min,
+                  End: range.max,
+                };
+                if (!(e.key in to)) return;
+                e.preventDefault();
+                moveTo(index, to[e.key]!);
+              }}
+              // A click does not take the focus from the terminal.
+              onMouseDown={(e) => e.preventDefault()}
+              onPointerDown={(e) => {
+                if (e.button !== 0) return;
+                e.currentTarget.setPointerCapture(e.pointerId);
+                dragStart.current = e.clientX;
+                setDrag({ index, offset: 0 });
+              }}
+              onPointerMove={(e) => {
+                if (dragStart.current === null) return;
+                const next = moveDivider(
+                  widths,
+                  index,
+                  left + e.clientX - dragStart.current,
+                  min.width,
+                );
+                setDrag({ index, offset: next[index]! - left });
+              }}
+              onPointerUp={(e) => {
+                if (dragStart.current === null) return;
+                const dx = e.clientX - dragStart.current;
+                dragStart.current = null;
+                setDrag(null);
+                if (dx !== 0) moveTo(index, left + dx);
+              }}
+              onLostPointerCapture={() => {
+                dragStart.current = null;
+                setDrag(null);
+              }}
+              onDoubleClick={() => saveWidths(undefined)}
+            />
           );
         })}
       </div>

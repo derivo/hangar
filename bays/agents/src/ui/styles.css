@@ -638,12 +638,45 @@ body {
 }
 
 .grid {
+  position: relative;
   flex: 1;
   min-height: 0;
   display: grid;
   gap: var(--hangar-space-3);
   /* Fields share the window down to 30 × 4 characters; below that the grid scrolls. */
   overflow: auto;
+}
+
+/* Divider between two columns: placed on the column to its right, centred in the gap before it. */
+.divider {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: calc(var(--hangar-space-3) / -2 - 4px);
+  width: 8px;
+  cursor: col-resize;
+  touch-action: none;
+  z-index: 1;
+}
+
+.divider::after {
+  content: '';
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 3px;
+  width: 2px;
+}
+
+.divider:hover::after,
+.divider[data-dragging]::after,
+.divider:focus-visible::after {
+  background: var(--hangar-color-focus);
+}
+
+.divider:focus-visible {
+  outline: 2px solid var(--hangar-color-focus);
+  outline-offset: 0;
 }
 
 .field {
