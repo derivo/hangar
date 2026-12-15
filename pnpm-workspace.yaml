@@ -11,19 +11,29 @@ onlyBuiltDependencies:
 
 # Dependabot GHSA-g3hv-75wg-m249 (minimatch 7–11.0.0), GHSA-cf2h-pxjq-68xw
 # (11.0.0–11.0.6) and GHSA-c859-jr93-m5j4 (7.4.0–11.0.7): only build tools pull it
-# in. Pinned to the first fixed release.
+# in. Pinned to the first fixed release. GHSA-3924-r96c-gp9w (11.0.6–11.0.9): 11.0.10.
 # Dependabot alerts 2–8: hono < 4.13.16 and @hono/node-server < 2.1.6, pulled in by
 # @modelcontextprotocol/sdk. Pinned to the first fixed releases, not the days-old latest.
 # Dependabot GHSA-ghv9-86vm-4v8m: cross-spawn 7.0.x via eslint, electron-builder and
 # @modelcontextprotocol/sdk; all declare ^7.0, so 7.1.0 is in range.
+# GHSA-w3gc-668g-rf8f (< 7.1.1): 7.1.1, also in range.
+# Dependabot GHSA-c6wh-w8c3-cv3g: glob <= 14.0.5; we had only 7.2.3, via @electron/asar
+# 3.4.1 and rimraf 2.6.3 (temp, electron-winstaller). No fix below 14, which dropped
+# glob 7's callback API: patches/@electron__asar@3.4.1.patch moves asar's crawl to the
+# promise API as asar 4 does. rimraf 2.6.3 is not patched: its async form calls glob()
+# only for a missing path with glob characters, and only Squirrel.Windows reaches it.
+# Review: docs/reviews/2026-12-13-deps-security-2.md.
 # Dependabot GHSA-ph3c-p786-j4rp: tar < 7.5.24 via node-gyp and app-builder-lib.
 # The other tar alerts need tar 8, which removed Node streams; node-gyp (^7.5.4)
 # pipes into tar.extract() in lib/install.js, and no node-gyp or app-builder-lib
 # release declares tar 8 yet. They stay open until the consumers move.
 # Review: docs/reviews/2026-12-05-deps-security.md.
 overrides:
-  minimatch@>=7.0.0 <11.0.8: 11.0.8
-  cross-spawn@>=7.0.0 <7.1.0: 7.1.0
+  minimatch@>=7.0.0 <11.0.10: 11.0.10
+  cross-spawn@>=7.0.0 <7.1.1: 7.1.1
+  glob@<14.0.6: 14.0.6
   tar@>=7.0.0 <7.5.24: 7.5.24
   hono@<4.13.16: 4.13.16
   '@hono/node-server@<2.1.6': 2.1.6
+patchedDependencies:
+  '@electron/asar@3.4.1': patches/@electron__asar@3.4.1.patch

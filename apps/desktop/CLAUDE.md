@@ -55,6 +55,10 @@ bay runtime (context for the main part), IPC between bays and main process.
 - E2E tests run against `out/` – run `pnpm build` first (`pnpm test:e2e` does that).
 - E2E tests start with `HANGAR_LOCALE=de` (`e2e/helpers.ts`); `e2e/i18n.spec.ts` checks English, the switch and the pseudo-locale.
 - Bay views are sandboxed; bays have no Node access, only `window.hangar`.
+- `shell:*` channels are registered with `host.handleShell`/`host.onShell`, never
+  `ipcMain` directly: they answer only the shell window's own page (`handle`
+  throws "Unknown sender", `on` ignores the message). `preload.test.ts` fails on a
+  plain `ipcMain.handle('shell:…')`.
 - IPC from bays is mapped to the bay via `event.sender` – never trust a bay id from the message. This also applies to bay windows (`bay:window.*`, `targetFor`).
 - E2E permissions: `e2e/fixtures/vault` is a second bay with a main part (`main.mjs`) that agents call via `curl` on `$HANGAR_MCP_URL`; the permission dialog is replaced via `dialog.showMessageBox` (`e2e/permissions.spec.ts`).
 - Only bays from `settings.json` `bays` run (ADR 0017); a new file starts with the agent bay (ADR 0050). `host.addBay`/`removeBay` via `shell:addBay`, the native context menu (`shell:bayMenu`) and the switches in Settings → Bays (`shell:bayInSidebar`, `addBay(id, false)` keeps the selection, a plus joining that start still selects; adding during a `removeBay` waits for the stop, so the old stop cannot unregister the new start; `src/renderer/BaySwitches.tsx` follows `onState`); while the selection modal is open (`shell:modal`), `layout()` hides bay views and tabs, otherwise they would cover it.

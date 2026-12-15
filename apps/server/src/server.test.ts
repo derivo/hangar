@@ -7,6 +7,7 @@ import {
   statSync,
   writeFileSync,
 } from 'node:fs';
+import { request } from 'node:http';
 import { createServer as createNetServer, type AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -845,5 +846,33 @@ describe('bays of the desktop for agents of the local server (ADR 0036)', () => 
       log: () => {},
     });
     expect((await fetch(`${server.url}/health`)).status).toBe(200);
+  });
+
+  it('answers /health only for a loopback Host header (no DNS rebinding)', async () => {
+    server = await startServer({
+      data: mkdtempSync(join(tmpdir(), 'hangar-local-')),
+      host: '127.0.0.1',
+      port: 0,
+      roots: [],
+      bays: [],
+      log: () => {},
+    });
+    const status = (host: string) =>
+      new Promise<number | undefined>((resolve, reject) =>
+        request(`${server!.url}/health`, { headers: { host } }, (res) => {
+          res.resume();
+          resolve(res.statusCode);
+        })
+          .on('error', reject)
+          .end(),
+      );
+    expect(await status('attacker.example')).toBe(403);
+    expect(await status('attacker.example:7420')).toBe(403);
+    expect(await status('127.0.0.1.attacker.example')).toBe(403);
+    expect(await status('[::1')).toBe(403);
+    // An SSH tunnel forwards from another local port; any loopback name and port is fine.
+    expect(await status('127.0.0.1:61234')).toBe(200);
+    expect(await status('localhost:7420')).toBe(200);
+    expect(await status('[::1]:7420')).toBe(200);
   });
 });
