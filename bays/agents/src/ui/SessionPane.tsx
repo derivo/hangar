@@ -37,6 +37,8 @@ interface Props {
   request?: PaneRequest;
   /** The request is done: it must not run again when the pane shows anew. */
   onRequestDone?(): void;
+  /** Height of open forms and handover text between header and terminal, in CSS pixels. */
+  onExtraHeight?(height: number): void;
 }
 
 // One collapsed state for every pane, kept in the bay's storage like the project bar; the
@@ -63,6 +65,13 @@ export const useHeaderCollapsed = () => useSyncExternalStore(subscribeHeader, he
 export function SessionPane(props: Props) {
   const { session, projectName, active, api, terminals, run } = props;
   const termRef = useRef<HTMLDivElement>(null);
+  const headerRef = useRef<HTMLElement>(null);
+  const consoleRef = useRef<HTMLDivElement>(null);
+  // The latest callback, without observing the terminal anew on every render of the grid.
+  const onExtraHeight = useRef(props.onExtraHeight);
+  useEffect(() => {
+    onExtraHeight.current = props.onExtraHeight;
+  });
   // Draft while editing; otherwise the description follows the session (agent updates).
   const [draft, setDraft] = useState<string | null>(null);
   const description = draft ?? session.description;
@@ -75,8 +84,19 @@ export function SessionPane(props: Props) {
 
   useEffect(() => {
     const el = termRef.current!;
+    const pane = el.closest('.pane')!;
+    const header = headerRef.current!;
+    const box = consoleRef.current!;
     terminals.attach(session.id, el);
-    const observer = new ResizeObserver(() => terminals.fit(session.id));
+    // Content opening above the terminal shrinks it, so its observer also measures that content:
+    // the space between header and console beyond the pane's gap.
+    const observer = new ResizeObserver(() => {
+      terminals.fit(session.id);
+      if (!el.isConnected) return; // a callback queued before the pane went away
+      const gap = parseFloat(getComputedStyle(pane).rowGap) || 0;
+      const extra = box.getBoundingClientRect().top - header.getBoundingClientRect().bottom - gap;
+      onExtraHeight.current?.(Math.max(0, Math.ceil(extra)));
+    });
     observer.observe(el);
     return () => observer.disconnect();
   }, [session.id, terminals]);
@@ -149,7 +169,7 @@ export function SessionPane(props: Props) {
       data-color={session.color}
       style={tabColorStyle(session.color)}
     >
-      <header className="pane-header chamfer">
+      <header ref={headerRef} className="pane-header chamfer">
         <div className="pane-row">
           <input
             ref={descriptionRef}
@@ -376,7 +396,7 @@ export function SessionPane(props: Props) {
           {session.handover.origin === 'remote' && <p className="muted">{t.handoverRemote}</p>}
         </section>
       )}
-      <div className="console chamfer">
+      <div ref={consoleRef} className="console chamfer">
         <div className="console-terminal" ref={termRef} data-testid="terminal" />
         <Statusbar segments={session.statusbar} />
       </div>

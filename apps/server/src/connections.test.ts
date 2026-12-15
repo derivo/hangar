@@ -38,9 +38,10 @@ const desktop = (
   return { connections, changed, events, file, ask, notify, jobs };
 };
 
-const until = async (check: () => boolean) => {
-  for (let i = 0; i < 200 && !check(); i++) await new Promise((r) => setTimeout(r, 10));
-};
+// Fails instead of returning after 2 s: under load a reconnect over (fake) ssh took over 3 s, and
+// the test went on to a misleading "Not connected". The bound sits below the test timeout.
+const until = (check: () => boolean) =>
+  vi.waitFor(() => expect(check()).toBe(true), { timeout: 15_000, interval: 10 });
 
 describe('ServerConnections', () => {
   it('pairs after a probe, saves the server and forwards invoke and events', async () => {

@@ -88,9 +88,9 @@ manual step is needed. pnpm reports ignored build scripts of
   packages, unsigned). Release 0.9.3 is published (tag `v0.9.3`, run
   46465214771, same packages, unsigned; the macOS job got a runner only on
   the third attempt). Release 0.9.4 is published (tag `v0.9.4`, run
-  48296190048, same packages, unsigned) and is the latest published release.
-  Release 0.9.5 is prepared in a pull request (branch `chore/release-0.9.5`)
-  but not tagged or published yet.
+  48296190048, same packages, unsigned). Release 0.9.5 is published (PR #80,
+  merge 614a3b0, tag `v0.9.5`, run 49121949024, 10 assets, unsigned) and is the
+  latest published release.
 - **Security audit 2026-11-17** (source-only, `main` at 2c19132, no
   confirmed finding): of six leads that need validation, the main window's
   navigation guard (#29) and the bridge's Origin check and pairing limit
@@ -170,6 +170,23 @@ manual step is needed. pnpm reports ignored build scripts of
     before the bay views, and the feeds UI did not catch the "Not connected" of its
     first `state()` call. Since 2026-11-12 the feeds UI shows such errors
     (`App.tsx`); 10 of 10 local runs with `--repeat-each=10` passed.
+  - `bays/agents/src/main/sessions.test.ts` "refuses new work once 100 tasks wait"
+    failed once on Windows (PR #75, run 47840502020): it waited at most 1 s
+    (`vi.waitFor` default) for `allocatePort`, which runs after a real `git worktree add`.
+    Since 2026-12-13 the port promise exists before the call and the test does not wait;
+    with a `git` slowed by 0.4 s 5 of 5 runs failed before, 0 of 5 after. Not reproduced
+    on `windows-latest` (0 of 55 runs; git took 83–207 ms there), so a slow git spike or a
+    git error is the likely, not a proven, cause. The test also
+    fails now if the limit were below 100 (Codex). Review:
+    `docs/reviews/2026-12-13-flaky-tests.md`.
+  - `apps/server/src/connections.test.ts` "pairs with a server set up over ssh …" failed
+    once under full-suite load with `Not connected`: its `until` returned silently after
+    2 s while the reconnect over (fake) ssh took over 3 s. Since 2026-12-13 `until` fails
+    instead (15 s bound); with `fake-ssh` slowed by 0.3 s 4 of 6 runs failed before, 0 of 6
+    after. Under heavy load (about 4 × slower) the test still exceeds its 20 s timeout.
+    `e2e/server.spec.ts:56` is not the same cause: 2 of 15 runs under CPU load hung in
+    `app.close()`; the "Not connected" in its log comes from quitting. Cause of the hang
+    not known.
 
   `release.yml` runs as a dry run (`workflow_dispatch`); publishing is untested.
 
@@ -605,9 +622,12 @@ after a cold start`: a stored watched session restores with proxy variables
   `docs/reviews/2026-12-06-proxy-final-review.md`: 18 findings, 6 fixed test-first (tests
   named "review 2026-12-06" in `index.test.ts`, `App.test.tsx`, `ca.test.ts` and the agent
   bay's `sessions.test.ts`; the timing-safe password check through
-  `engine.integration.test.ts`), 12 open: roadmap step 8 "Hardening" (plans A addon, D
-  Windows, B store and HAR, C lifecycle; four of them security-relevant). Steps 1–7 are
-  done, step 8 is open. HAR: two exports from E2E runs on macOS (real mitmdump 12.3.1
+  `engine.integration.test.ts`), 12 handed to roadmap step 8 "Hardening" (plans A addon, D
+  Windows, B store and HAR, C lifecycle; four of them security-relevant). Steps 1–8 are
+  done (step 8: #77, #76, #78, #79, released in 0.9.5). Open follow-ups: A2 (a buffered
+  body cut off midway counts 0 bytes, mitmproxy limit), A3 (security: `tls.failed` and
+  `tunnel` forward mitmproxy's raw text, which may quote ClientHello hex; needs a decision
+  because the pass-through hint uses that text), HAR `charset` not transcoded to UTF-8. HAR: two exports from E2E runs on macOS (real mitmdump 12.3.1
   and the fake engine, 1 and 10 entries) valid against the HAR 1.2 schema (`har-validator`
   5.1.5) and own checks; `httpVersion` is empty. axe-core light and dark 0 violations on
   every proxy view (the specs plus a temporary scan of the install hint, the paused view and
@@ -854,6 +874,16 @@ after a cold start`: a stored watched session restores with proxy variables
   fields in two rows, a field of the collapsed minimum size holds 60 × 16
   (`stty size`), axe light and dark 0 findings, expanding raises the minimum
   again. Review: `docs/reviews/2026-12-06-agents-grid-collapsed-header.md`.
+- **Grid reserves open forms, first shell size** (2026-12-13): `SessionPane` reports
+  the height of open env/job forms and handover text, `Workspace.tsx` adds the tallest
+  to minimum and floor (unit `Workspace.test.tsx` "reserves the height …"; E2E
+  `grid.spec.ts` "open forms above the terminal count …" with a field of minimum size
+  holding 60 × 16 below the job form, keyboard open/close, axe light and dark 0 findings;
+  `handover.spec.ts` checks the minimum grows by the handover). A new session from the UI
+  starts its shell in the terminal's first size, at most 1 s later (`SIZE_WAIT_MS`), not at
+  100 × 30 (`sessions.test.ts`, `grid.spec.ts` "a new session starts its shell in the size
+  of its field": the shell start equals the one size sent). Restored sessions and handovers
+  still start at 100 × 30. Review: `docs/reviews/2026-12-13-agents-grid-limits.md`.
 - **Fixed tree header and counts** (2026-11-07): "Add project" stays at the
   top and the session counts at the bottom while the projects scroll; Tab and
   Shift+Tab scroll the focus clear of both (`scroll-padding-block`, WCAG

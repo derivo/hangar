@@ -10,6 +10,12 @@ All notable changes to this project. Format based on
 
 - Dependabot alerts 34–36 via overrides in `pnpm-workspace.yaml`: `cross-spawn` 7.1.0 is now 7.1.1 (GHSA-w3gc-668g-rf8f), `minimatch` 11.0.8 is now 11.0.10 (GHSA-3924-r96c-gp9w), `glob` 7.2.3 is now 14.0.6 (GHSA-c6wh-w8c3-cv3g; build tools only). glob 14 dropped the callback API, so `patches/@electron__asar@3.4.1.patch` moves asar's file crawl (used by `createPackage`) to the promise API, as asar 4 does. The 22 `tar` alerts still need tar 8 (`docs/reviews/2026-12-13-deps-security-2.md`).
 
+### Fixed
+
+- Agent bay: open "Environment variables"/"Schedule job" forms and handover text above a terminal now count toward the minimum size of a grid field, so a field of the minimum size still holds 60 × 16 characters below them (the tallest open content counts for every field).
+- Agent bay: a new session's shell starts in the size of its field instead of 100 × 30 until the first resize; it waits for the terminal's first size, at most 1 s.
+- Tests: two flaky tests fixed at their cause – the agent bay's queue-limit test no longer waits at most 1 s for a real `git worktree add` (failed on Windows CI), and the server connection tests fail on a condition that never holds instead of going on after 2 s to a misleading "Not connected".
+
 ## [0.9.5] - 2026-12-13
 
 ### Security
