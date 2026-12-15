@@ -99,9 +99,12 @@ manual step is needed. pnpm reports ignored build scripts of
   sign-in deadline (10 s) and cap (10 connections per address in no workspace), the
   loopback `Host` check of the server's `/health`, the member list version
   bounded by its issue time (ADR 0052) and the sender check of the `shell:*`
-  IPC handlers. Open, needs a decision on the trust model: a revoked member
-  could renew its trust through a member it added when the relay withholds
-  the revocation (the pair renews each other like any two honest members).
+  IPC handlers. Documented as a known limit (ADR 0011, addendum 2026-12-15),
+  no code change: a revoked member can renew its trust through a member it
+  added when the relay withholds the revocation (the pair renews each other
+  like any two honest members); later fix if workspaces include instances
+  whose owners are not known directly: every instance confirms new members'
+  fingerprints itself.
 - **Dependency alerts** (2026-12-13): the 22 `tar` alerts stay open until
   node-gyp accepts tar 8. `glob` 14 runs under `@electron/asar` 3.4.1 only
   through a pnpm patch; rimraf 2.6.3 (Squirrel.Windows only) still calls the
