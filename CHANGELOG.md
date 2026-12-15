@@ -6,6 +6,10 @@ All notable changes to this project. Format based on
 
 ## [Unreleased]
 
+### Added
+
+- Agent bay: a divider between fields side by side resizes the two neighbouring columns (ADR 0054). Drag it, or focus it and use the arrow keys and Home/End; a double click gives all columns equal widths. No field gets narrower than 60 characters, the shells get their new size when the drag ends, and the widths are kept as shares across window resizes and restarts.
+
 ### Security
 
 - Relay: a connection that has not signed in is dropped after 10 s, and at most 10 connections per address may be in no workspace yet; a member list's version may be at most its issue time in milliseconds, so a member can no longer sign `Number.MAX_SAFE_INTEGER` and block its own revocation (ADR 0052, also checked by every instance). Server: `/health` answers only a loopback `Host` header (DNS rebinding). Desktop: `shell:*` IPC answers only the shell window's own page.
