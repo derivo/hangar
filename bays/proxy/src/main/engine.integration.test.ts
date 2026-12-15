@@ -719,6 +719,27 @@ describe.skipIf(missing)(
       expect(JSON.stringify(events)).not.toContain('bad-secret');
     });
 
+    it('never forwards the bytes of a broken ClientHello in tls.failed (A3)', async () => {
+      const t = await tunnel(P, `127.0.0.1:${web}`, 'pw');
+      expect(t.status).toBe(200);
+      // A handshake record whose ClientHello is cut short: mitmproxy quotes the buffer as hex.
+      const body = Buffer.from('hello-hex-secret-bytes'.repeat(8));
+      const hello = Buffer.concat([Buffer.from([1, 0, 0, body.length]), body]);
+      t.socket.write(Buffer.concat([Buffer.from([0x16, 3, 1, 0, hello.length]), hello]));
+      const failed = await vi.waitFor(() => {
+        const e = events.find((e) => e.type === 'tls.failed');
+        expect(e).toBeDefined();
+        return e as Extract<AddonEvent, { type: 'tls.failed' }>;
+      });
+      t.socket.destroy();
+      expect(failed).toMatchObject({ port: P, hostPort: web });
+      expect(failed.error).toContain('Cannot parse ClientHello');
+      expect(failed.error!.length).toBeLessThanOrEqual(200);
+      const all = JSON.stringify(events);
+      expect(all).not.toContain(body.toString('hex'));
+      expect(all).not.toContain('16030100');
+    });
+
     it('ends a failed flow once with its byte counts (#9)', async () => {
       await proxied(`http://127.0.0.1:${raw}/drop`, {
         method: 'POST',

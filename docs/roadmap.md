@@ -1173,10 +1173,10 @@ addon with an integration test against a real mitmdump 12.3.1.
   counts 0 bytes on the failed flow. mitmproxy keeps those bytes in its HTTP layer, not on
   the flow; documented as a limit in `bays/proxy/CLAUDE.md`
   (`docs/reviews/2026-12-09-proxy-addon-hardening.md`).
-- **A3** **Security**, needs a decision: `tls.failed` and `tunnel` forward mitmproxy's raw
-  error text, which may quote a broken ClientHello as hex. Replacing it with a category
-  touches the "Pass through this host" hint, which relies on that text
-  (`docs/reviews/2026-12-09-proxy-addon-hardening.md`).
+- **A3** **Security**, done 2026-12-15: `tls.failed` and `tunnel` keep mitmproxy's
+  readable error text, but hex runs and bytes literals (a broken ClientHello quoted as hex)
+  become `…` and the text is cut to 200 characters; the pass-through button uses the URL,
+  not the text (`docs/reviews/2026-12-15-proxy-error-hex.md`).
 - **HAR charset**: decoded bodies are not transcoded from a non-UTF-8 `charset` to UTF-8 as
   HAR 1.2 asks (Codex finding 2 of plan B, `docs/reviews/2026-12-13-proxy-store-har.md`).
 
@@ -1185,7 +1185,7 @@ one red test per finding in `engine.integration.test.ts` ("addon hardening with 
 mitmdump", mitmdump 12.3.1) and `protocol.test.ts`; record
 `docs/reviews/2026-12-09-proxy-addon-hardening.md`. #3 decided: such requests are streamed
 whatever the method.
-Open from its Codex pass: A2 and A3 (follow-ups above).
+Open from its Codex pass: A2 (follow-up above); A3 done 2026-12-15.
 
 - #16 **Security**: URLs inside headers that are not secret by name (`Location`, `Referer`)
   keep `?token=…` and user info in events, store, detail, curl and HAR (also `redirectURL`).

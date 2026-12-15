@@ -4,7 +4,7 @@ Purpose: runs mitmproxy (`mitmdump`) as a local intercepting proxy for watched
 agent sessions and shows their traffic per project and session (ADR 0049,
 steps in `docs/roadmap.md`, "Proxy bay"). Steps 1–8 done (ADR 0049 accepted
 2026-12-06; step 8, hardening with plans A addon, D Windows, B store and HAR and C
-lifecycle, done 2026-12-13; follow-ups A2, A3 and HAR `charset` open, see the roadmap): the engine (step 2), watched sessions through it (step 3), the flow
+lifecycle, done 2026-12-13; follow-ups A2 and HAR `charset` open, A3 done, see the roadmap): the engine (step 2), watched sessions through it (step 3), the flow
 store with `flow.list` and `flow.get` for agents (step 4), the flow view (step 5),
 HAR export, pass-through and CA renewal (step 6); final review in step 7
 (`docs/reviews/2026-12-06-proxy-final-review.md`).
@@ -120,7 +120,7 @@ Events (stdout): `hello { version }` at start, `flow.request`, `flow.response`
 `flow.error`, except for a WebSocket, which ends with `websocket_end`), `flow.error` (a
 category, never mitmproxy's text: it may quote a header line), `ws.message`,
 `ws.tooLarge` (`buffered`: payload bytes plus 256 per fragment), `tunnel` (pass-through hosts, bytes only),
-`tls.failed`, `dropped { count }`, `warning`. Types: `src/main/protocol.ts`.
+`tls.failed` (mitmproxy's text without byte dumps, at most 200 characters), `dropped { count }`, `warning`. Types: `src/main/protocol.ts`.
 
 ## Pitfalls
 
@@ -179,9 +179,12 @@ category, never mitmproxy's text: it may quote a header line), `ws.message`,
 - Redaction: `redact_url` handles absolute and relative URLs (query and fragment
   parameters, user info, also after `\\` or without slashes; tabs and line breaks dropped
   as browsers do); it also runs on `Location`, `Content-Location` and `Referer`.
-- Open: `tls.failed` and `tunnel` errors are mitmproxy's text (a broken ClientHello is
-  quoted as hex), and a failed flow counts 0 bytes for a buffered body cut off midway
-  (mitmproxy keeps it in the layer, not on the flow). Review 2026-12-09.
+- `tls.failed` and `tunnel` errors are mitmproxy's text through `readable()`: hex runs of
+  16 or more characters and bytes literals become `…` (a broken ClientHello is quoted as
+  hex of the client's bytes), cut to 200 characters (A3, review 2026-12-15). The text
+  stays readable; "Pass through this host" uses the flow's URL, not the text.
+- Open: a failed flow counts 0 bytes for a buffered body cut off midway (mitmproxy keeps
+  it in the layer, not on the flow). Review 2026-12-09.
 - The addon runs at most 1 000 commands at once (`MAX_COMMANDS`; more get an error reply);
   a `listen` that fails, also by not settling within 4 s, drops its mode and credentials.
   `HANGAR_PROXY_SETTLE_S` and `HANGAR_PROXY_MAX_COMMANDS` exist for the integration test only.
