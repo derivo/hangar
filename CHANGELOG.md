@@ -8,6 +8,7 @@ All notable changes to this project. Format based on
 
 ### Security
 
+- Relay: a connection that has not signed in is dropped after 10 s, and at most 10 connections per address may be in no workspace yet; a member list's version may be at most its issue time in milliseconds, so a member can no longer sign `Number.MAX_SAFE_INTEGER` and block its own revocation (ADR 0052, also checked by every instance). Server: `/health` answers only a loopback `Host` header (DNS rebinding). Desktop: `shell:*` IPC answers only the shell window's own page.
 - Dependabot alerts 34–36 via overrides in `pnpm-workspace.yaml`: `cross-spawn` 7.1.0 is now 7.1.1 (GHSA-w3gc-668g-rf8f), `minimatch` 11.0.8 is now 11.0.10 (GHSA-3924-r96c-gp9w), `glob` 7.2.3 is now 14.0.6 (GHSA-c6wh-w8c3-cv3g; build tools only). glob 14 dropped the callback API, so `patches/@electron__asar@3.4.1.patch` moves asar's file crawl (used by `createPackage`) to the promise API, as asar 4 does. The 22 `tar` alerts still need tar 8 (`docs/reviews/2026-12-13-deps-security-2.md`).
 
 ### Fixed

@@ -54,6 +54,9 @@ function invalid(list: MemberList, signers: IdentityDocument[]): string | undefi
   if (!wellFormed(list)) return 'invalid list';
   if (!Number.isSafeInteger(list.version) || list.version < 1) return 'invalid version';
   if (Number.isNaN(Date.parse(list.issued))) return 'invalid issue time';
+  // Bounded by the issue time in ms (ADR 0052): nobody can sign the largest version and so
+  // make every later list, its own revocation too, too old to count.
+  if (list.version > Date.parse(list.issued)) return 'invalid version';
   if (!list.members.every(verifyIdentity)) return 'invalid identity document';
   if (list.members.some((m) => list.revoked.includes(fingerprint(m)))) {
     return 'a revoked instance is listed as member';

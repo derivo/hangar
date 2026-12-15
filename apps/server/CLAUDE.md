@@ -78,6 +78,9 @@ node apps/server/dist/hangar-server.mjs --data ~/hangar-data --root ~/repos
 available: …`, the bay runs without `ctx.workspaces`. A paired desktop
   controls them with the message `workspaces` (`workspaceAction`); every change
   reports `bridge.workspacesChanged()`.
+- `/health` answers only a loopback `Host` header (`127.0.0.1`, `localhost`,
+  `[::1]`, any port, so SSH tunnels work), otherwise 403: a web page that rebinds
+  its name to 127.0.0.1 cannot read it.
 - `/health` and the log show no job output (may be terminal content); it
   is in `jobs.json`.
 - The server loads all bays it finds, not the sidebar from `settings.json`.

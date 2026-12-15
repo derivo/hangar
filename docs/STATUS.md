@@ -94,14 +94,14 @@ manual step is needed. pnpm reports ignored build scripts of
 - **Security audit 2026-11-17** (source-only, `main` at 2c19132, no
   confirmed finding): of six leads that need validation, the main window's
   navigation guard (#29) and the bridge's Origin check and pairing limit
-  (#30) are fixed. Open: the relay keeps unauthenticated WebSocket
-  connections without deadline or cap (`apps/relay/src/relay.ts`); the
-  server's `/health` checks no `Host` header, so a DNS-rebinding page could
-  read it; a workspace member could freeze the member list at
-  `Number.MAX_SAFE_INTEGER` and so block its own revocation; a revoked member
+  (#30) are fixed, and so are (review
+  `docs/reviews/2026-12-13-relay-server-hardening.md`): the relay's
+  sign-in deadline (10 s) and cap (10 connections per address in no workspace), the
+  loopback `Host` check of the server's `/health`, the member list version
+  bounded by its issue time (ADR 0052) and the sender check of the `shell:*`
+  IPC handlers. Open, needs a decision on the trust model: a revoked member
   could renew its trust through a member it added when the relay withholds
-  the revocation. The `shell:*` IPC handlers still do not check the sender
-  (defense in depth).
+  the revocation (the pair renews each other like any two honest members).
 - **Dependency alerts** (2026-12-13): the 22 `tar` alerts stay open until
   node-gyp accepts tar 8. `glob` 14 runs under `@electron/asar` 3.4.1 only
   through a pnpm patch; rimraf 2.6.3 (Squirrel.Windows only) still calls the

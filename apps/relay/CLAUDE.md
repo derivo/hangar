@@ -40,7 +40,13 @@ envelopes. No Electron (lint rule `no-restricted-imports`). Operation:
 - An instance's proof is bound to `origin` (`signedChallenge(nonce, origin)`);
   if `HANGAR_RELAY_URL` does not match the address the instances use, every
   sign-in fails with `Invalid proof`.
-- Every connection has an `error` listener (oversized frame); a peer that lets
+- A connection has 10 s (`authMs`) to sign in. At most 10 connections per
+  address (`maxWaiting`) may be in no workspace yet, signed in or not (any key
+  signs in); more are dropped at once (`terminate`). Being in a workspace
+  (on `ready`, after `create` or `join`) frees the place. Accepted: whoever
+  shares an address (NAT) can hold its 10 places and lock out the others there.
+- Every connection has an `error` listener, set first (oversized or broken frame,
+  also one sent with the upgrade of a dropped connection); a peer that lets
   more than 8 MiB pile up unsent is disconnected instead of buffered further.
 - A list that the instances would reject is also rejected by the relay; otherwise
   a member could block the workspace for everyone with nonsense.

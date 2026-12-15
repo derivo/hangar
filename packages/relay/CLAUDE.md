@@ -16,7 +16,7 @@ No Electron dependency.
   fingerprints; stored with `vouchedTimes`), `accept(list, now?)` (newer
   version, signed by a member of the current list, no revocation dropped,
   `issued` at most 5 minutes ahead), `next(signer, change)` (also for
-  renewing), `member(fp)` / `isMember(fp)`: only if a **different** instance
+  renewing; `version` at most `Date.parse(issued)`, ADR 0052), `member(fp)` / `isMember(fp)`: only if a **different** instance
   confirmed the member by list within the last 7 days (`vouchedTimes`).
 - `seal(sender, recipientDoc, header, text)` / `open(recipient, senderDoc, envelope)` –
   XChaCha20-Poly1305 (`@noble/ciphers`), key per direction via HKDF-SHA256
