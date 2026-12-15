@@ -13,6 +13,7 @@ All notable changes to this project. Format based on
 
 ### Fixed
 
+- Agent bay: after answering a question or a permission prompt in Claude Code, the session goes from "waiting" back to "working" (`PostToolUse`/`PostToolUseFailure` hooks, in the background, only from `waiting`); a denied permission sets "done" (`Interrupt`). Running sessions get the hooks when their shell starts again (ADR 0053). New CLI option `hangar status <s> --from <status>`, new optional `from` in `session.setStatus`.
 - Agent bay: open "Environment variables"/"Schedule job" forms and handover text above a terminal now count toward the minimum size of a grid field, so a field of the minimum size still holds 60 × 16 characters below them (the tallest open content counts for every field).
 - Agent bay: a new session's shell starts in the size of its field instead of 100 × 30 until the first resize; it waits for the terminal's first size, at most 1 s.
 - Tests: two flaky tests fixed at their cause – the agent bay's queue-limit test no longer waits at most 1 s for a real `git worktree add` (failed on Windows CI), and the server connection tests fail on a condition that never holds instead of going on after 2 s to a misleading "Not connected".

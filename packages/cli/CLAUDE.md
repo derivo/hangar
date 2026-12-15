@@ -6,15 +6,15 @@ No dependencies, only `fetch`.
 
 ## Commands
 
-| Command                                                    | Effect                                                                                                                                               |
-| ---------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `hangar status <idle\|working\|waiting\|background\|done>` | Status of the own session; `--hook` reads the input of the stop hook: `done` becomes `background` as long as a background task is running (ADR 0035) |
-| `hangar describe "<text>"`                                 | Description of the own session                                                                                                                       |
-| `hangar statusbar set <key> <value> [--type t] [--max n]`  | Status bar segment                                                                                                                                   |
-| `hangar statusline`                                        | `statusLine` of Claude Code (ADR 0024): reports the 5h quota, then the person's own statusline                                                       |
-| `hangar handover`                                          | Handover of the own session as text (ADR 0031)                                                                                                       |
-| `hangar handover create "<task>" [--branch …] …`           | Hands work over to a new session; options `--context`, `--project`, `--remote`                                                                       |
-| `hangar help`                                              | Help                                                                                                                                                 |
+| Command                                                    | Effect                                                                                                                                                                                                             |
+| ---------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `hangar status <idle\|working\|waiting\|background\|done>` | Status of the own session; `--hook` reads the input of the stop hook: `done` becomes `background` as long as a background task is running (ADR 0035); `--from <s>` changes only a session in status `s` (ADR 0053) |
+| `hangar describe "<text>"`                                 | Description of the own session                                                                                                                                                                                     |
+| `hangar statusbar set <key> <value> [--type t] [--max n]`  | Status bar segment                                                                                                                                                                                                 |
+| `hangar statusline`                                        | `statusLine` of Claude Code (ADR 0024): reports the 5h quota, then the person's own statusline                                                                                                                     |
+| `hangar handover`                                          | Handover of the own session as text (ADR 0031)                                                                                                                                                                     |
+| `hangar handover create "<task>" [--branch …] …`           | Hands work over to a new session; options `--context`, `--project`, `--remote`                                                                                                                                     |
+| `hangar help`                                              | Help                                                                                                                                                                                                               |
 
 `--quiet` / `-q`: no output, exit 0 even on errors (for hooks). If Hangar does not
 answer within 3 s (`TIMEOUT_MS`), the CLI aborts.

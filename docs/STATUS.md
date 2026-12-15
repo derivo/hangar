@@ -247,6 +247,18 @@ test:linux-server`) and its setup over SSH (`pnpm test:linux-setup`, ADR
     its `CLAUDE_*` and `ANTHROPIC_*` variables ("Transcript saving is
     off"). Fixed: `sessions.ts` filters `CLAUDECODE`, `CLAUDE_*`,
     `ANTHROPIC_*` and `MCP_*` from the inherited environment.
+- **Status after an answer** (ADR 0053, Claude Code 2.1.347, 2026-12-15, interactive
+  `claude` in tmux with logging hooks in a temp folder): `AskUserQuestion` and a
+  permission prompt fire `PreToolUse`, `PermissionRequest` and the notification
+  `permission_prompt`; the answer fires no `UserPromptSubmit`, but `PostToolUse`
+  of the tool – for an approved command only when it has finished (20 s
+  `sleep`: `PostToolUse` 20 s after the approval). A denial fires `Interrupt`
+  with `reason: "permission_denied"` and no `Stop`. Covered by
+  `agent-config.test.ts`, `functions.test.ts`, `cli.test.ts` and
+  `cli.integration.test.ts` (the configured `PostToolUse` command turns
+  `waiting` into `working` and leaves `done` alone). Not checked: the
+  `Interrupt` hook through Hangar in a real session; parallel subagents whose
+  tool ends while a prompt is still open set `working` too early.
 - **`info/exclude`**: Git has no per-worktree exclude. The entries for
   `.mcp.json` and `.claude/settings.local.json` also apply in the main checkout
   (ADR 0008).
