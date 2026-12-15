@@ -101,7 +101,7 @@ export function createAgentsBay(
       );
       // ADR 0022: a new session always starts in the project folder.
       ui.handle('session.create', (projectId) =>
-        manager.createSession(projectId as string, {}, 'project'),
+        manager.createSession(projectId as string, {}, 'project', true),
       );
       ui.handle('session.close', (id) => manager.closeSession(id as string));
       ui.handle('session.restart', (id) => manager.restart(id as string));

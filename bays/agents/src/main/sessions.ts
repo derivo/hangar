@@ -79,6 +79,8 @@ export const SCROLLBACK_LIMIT = 500_000;
 export const PENDING_INPUT_LIMIT = 64 * 1024;
 /** A started shell silent this long gets its held input anyway (e.g. an empty prompt). */
 export const HELD_INPUT_MS = 500;
+/** A new session of the UI waits this long for its terminal's size, then starts in 100 × 30. */
+export const SIZE_WAIT_MS = 1000;
 const ENV_KEY = /^[A-Za-z_][A-Za-z0-9_]*$/;
 /** Diagnostics of shell starts, only with `HANGAR_DEBUG` set (the E2E tests set it). */
 const debug = (message: string) => {
@@ -161,6 +163,8 @@ interface Live {
   agent?: AgentKind;
   /** Last size the terminal sent; a shell started later starts in it. */
   size?: { cols: number; rows: number };
+  /** Set while a new session waits for its terminal's first size; the size calls it. */
+  sized?: () => void;
   /** The shell started with proxy variables (ADR 0049). */
   watch?: boolean;
   /** Input of the current start until its shell first prints; unset when none is held. */
@@ -227,7 +231,8 @@ export class SessionManager {
       projects: this.state.projects,
       sessions: this.state.sessions.map((s) => ({
         ...s,
-        running: this.live.get(s.id)?.pty !== undefined,
+        // Waiting for its first size is starting, not ended (no "shell ended" in the pane).
+        running: this.live.get(s.id)?.pty !== undefined || this.live.get(s.id)?.sized !== undefined,
         ...(this.live.get(s.id)?.agent && { agent: this.live.get(s.id)!.agent }),
         watchActive: this.live.get(s.id)?.pty !== undefined && this.live.get(s.id)!.watch === true,
       })),
@@ -349,12 +354,17 @@ export class SessionManager {
 
   // --- sessions -------------------------------------------------------------
 
+  /**
+   * `waitForSize`: the UI shows the session at once; its shell starts in the first size the
+   * terminal sends (at the latest after `SIZE_WAIT_MS`), not in 100 × 30 until a resize.
+   */
   createSession(
     projectId: string,
     env: Record<string, EnvValue> = {},
     place: SessionPlace = 'worktree',
+    waitForSize = false,
   ): Promise<SessionRecord> {
-    return this.serial(() => this.createSessionNow(projectId, env, place));
+    return this.serial(() => this.createSessionNow(projectId, env, place, undefined, waitForSize));
   }
 
   /**
@@ -378,6 +388,7 @@ export class SessionManager {
     env: Record<string, EnvValue>,
     place: SessionPlace,
     from?: { handover: Handover; startPoint?: string },
+    waitForSize = false,
   ): Promise<SessionRecord> {
     if (this.stopped) throw new Error(t.shuttingDown);
     const project = this.project(projectId);
@@ -417,7 +428,7 @@ export class SessionManager {
         ...(project.watchTraffic && { watchTraffic: true }),
       };
       this.state.sessions.push(session);
-      this.startShell(session);
+      this.startShell(session, waitForSize);
       this.changed();
       return session;
     } catch (e) {
@@ -561,6 +572,7 @@ export class SessionManager {
     live.size = { cols: Math.max(2, cols), rows: Math.max(1, rows) };
     debug(`session ${id}: resize ${live.size.cols}x${live.size.rows}`);
     live.pty?.resize(live.size.cols, live.size.rows);
+    live.sized?.();
   }
 
   buffer(id: string): string {
@@ -656,7 +668,7 @@ export class SessionManager {
    * Starts the shell; with password references only once the secrets bay answered (ADR 0021),
    * watched only once the proxy bay answered (ADR 0049).
    */
-  private startShell(session: SessionRecord): void {
+  private startShell(session: SessionRecord, waitForSize = false): void {
     const live: Live = this.live.get(session.id) ?? {
       scrollback: '',
       sent: 0,
@@ -665,6 +677,7 @@ export class SessionManager {
     };
     this.live.set(session.id, live);
     const start = (live.start = (live.start ?? 0) + 1);
+    live.sized?.(); // a restart ends the size wait of the start before; that one is superseded
     const names = [
       ...new Set(
         Object.values(session.env)
@@ -673,20 +686,21 @@ export class SessionManager {
       ),
     ];
     const watch = session.watchTraffic === true;
+    const sized = waitForSize ? this.firstSize(live) : undefined;
     // Input of an older start is dropped; this one holds input until its shell first prints.
-    live.pending = names.length === 0 && !watch ? undefined : '';
+    live.pending = names.length === 0 && !watch && !sized ? undefined : '';
     if (live.pending === undefined) return this.spawnShell(session, live, {});
     const label = `session ${session.id} start ${start}`;
     debug(
-      `${label}: waiting for${names.length ? ' secret.resolve' : ''}${watch ? ' proxy.env' : ''}`,
+      `${label}: waiting for${names.length ? ' secret.resolve' : ''}${watch ? ' proxy.env' : ''}${sized ? ' size' : ''}`,
     );
     // Still the newest start of a session that is open, and no shell started meanwhile.
     const current = () =>
       live.start === start && !this.stopped && !live.pty && this.state.sessions.includes(session);
     const resolve = this.deps.resolveSecrets ?? (() => Promise.reject(new Error(t.noSecretsBay)));
     const proxyEnv = this.deps.proxyEnv ?? (() => Promise.reject(new Error(t.noProxyBay)));
-    (names.length ? resolve(names) : Promise.resolve({}))
-      .then(async (values) => {
+    Promise.all([names.length ? resolve(names) : Promise.resolve({}), sized])
+      .then(async ([values]) => {
         // Closed or restarted meanwhile: a bind now would never be unbound.
         if (!watch || !current()) return { values };
         const merged = this.merged(session, values);
@@ -706,9 +720,25 @@ export class SessionManager {
         debug(`${label}: failed${current() ? '' : ' (superseded)'}: ${e.message}`);
         if (!current()) return;
         live.pending = undefined;
+        live.sized?.(); // a failed start is no longer starting
         this.output(session, live, `\r\n\x1b[31m${t.shellNotStarted(e.message)}\x1b[0m\r\n`);
         this.deps.emit('session.exit', { id: session.id, exitCode: -1 });
+        this.changed(); // the UI ignores session.exit; `running` comes with the state
       });
+  }
+
+  /** Resolves with the terminal's first size, or after `SIZE_WAIT_MS` without one. */
+  private firstSize(live: Live): Promise<void> {
+    return new Promise((resolve) => {
+      const done = () => {
+        clearTimeout(timer);
+        live.sized = undefined;
+        resolve();
+      };
+      const timer = setTimeout(done, SIZE_WAIT_MS);
+      timer.unref?.();
+      live.sized = done;
+    });
   }
 
   private spawnShell(
@@ -720,6 +750,9 @@ export class SessionManager {
     const project = this.project(session.projectId);
     writeAgentConfig(session.worktreePath);
     const env = this.environment(session, project, secrets, proxy);
+    debug(
+      `session ${session.id}: shell starts at ${live.size?.cols ?? 100}x${live.size?.rows ?? 30}`,
+    );
     const pty = this.deps.spawn({
       file: this.deps.shell.file,
       args: this.deps.shell.args,
