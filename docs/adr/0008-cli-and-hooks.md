@@ -26,6 +26,8 @@ should neither have to install Node nor write configuration by hand for this.
   `elicitation_url_dialog`, `agent_needs_input`); otherwise `idle_prompt`
   reported "waiting for input" while the agent was waiting for CI in the
   background.
+  Addendum 2026-12-15: `PostToolUse`, `PostToolUseFailure` and `Interrupt`
+  report only from `waiting` ([ADR 0053](0053-status-after-an-answer.md)).
   Existing entries are kept; only hooks that begin with `hangar ` are replaced.
   Both files are added to `info/exclude`.
 - **Hooks never block.** Hook commands run with `--quiet` (always exit 0).

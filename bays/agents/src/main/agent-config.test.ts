@@ -37,6 +37,28 @@ describe('writeAgentConfig', () => {
         matcher,
         hooks: [{ type: 'command', command: 'hangar --quiet status waiting' }],
       })),
+      // Answering a question or a permission prompt fires no UserPromptSubmit; the tool's end
+      // does. Only from `waiting`, and in the background: it fires after every tool call.
+      ...Object.fromEntries(
+        ['PostToolUse', 'PostToolUseFailure'].map((event) => [
+          event,
+          [
+            {
+              hooks: [
+                {
+                  type: 'command',
+                  command: 'hangar --quiet status working --from waiting',
+                  async: true,
+                },
+              ],
+            },
+          ],
+        ]),
+      ),
+      // A denied permission ends the turn without Stop.
+      Interrupt: [
+        { hooks: [{ type: 'command', command: 'hangar --quiet status done --from waiting' }] },
+      ],
       // `--hook`: "done" becomes "background" while a background task runs (CI, a watch).
       Stop: [{ hooks: [{ type: 'command', command: 'hangar --quiet status done --hook' }] }],
     });

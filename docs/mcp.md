@@ -146,9 +146,10 @@ Sets the short description of the own session.
 
 Reports the status of the own session.
 
-| Parameter | Type   | Required | Rule                                                 |
-| --------- | ------ | -------- | ---------------------------------------------------- |
-| `status`  | string | yes      | `working`, `waiting`, `background`, `done` or `idle` |
+| Parameter | Type   | Required | Rule                                                  |
+| --------- | ------ | -------- | ----------------------------------------------------- |
+| `status`  | string | yes      | `working`, `waiting`, `background`, `done` or `idle`  |
+| `from`    | string | no       | only change a session that has this status (ADR 0053) |
 
 ```json
 { "status": "waiting" }
@@ -453,7 +454,7 @@ hangar help
 
 | Command                   | Tool                                       | Arguments                                               |
 | ------------------------- | ------------------------------------------ | ------------------------------------------------------- |
-| `status <s>`              | `dev.hangar.agents/session.setStatus`      | `{ status }`                                            |
+| `status <s>`              | `dev.hangar.agents/session.setStatus`      | `{ status }`, `--from <status>` adds `from`             |
 | `describe <text…>`        | `dev.hangar.agents/session.setDescription` | `{ description }`, words joined with spaces             |
 | `statusbar set <k> <v> …` | `dev.hangar.agents/statusbar.set`          | `{ key, value, type, max? }`                            |
 | `statusline`              | `dev.hangar.agents/quota.report`           | from `rate_limits.five_hour` and `seven_day` (ADR 0024) |

@@ -19,8 +19,17 @@ const STATUS_LINE = { type: 'command', command: 'hangar statusline' };
 export const HOOK_STATUS: Record<string, string> = {
   UserPromptSubmit: 'working',
   Notification: 'waiting',
+  // Answering a question or a permission prompt fires no UserPromptSubmit, only the end of the
+  // tool. These fire after every tool call, so only from `waiting` (ADR 0053).
+  PostToolUse: 'working --from waiting',
+  PostToolUseFailure: 'working --from waiting',
+  // A denied permission ends the turn without Stop.
+  Interrupt: 'done --from waiting',
   Stop: 'done',
 };
+
+/** Run in the background: Claude Code does not wait for them after each tool call. */
+const ASYNC_HOOKS = ['PostToolUse', 'PostToolUseFailure'];
 
 /**
  * Notification types that need the person. `idle_prompt` comes about 60 s after a reply,
@@ -36,7 +45,7 @@ const WAITING_NOTIFICATIONS = [
 type Json = Record<string, unknown>;
 interface HookGroup {
   matcher?: string;
-  hooks: { type: string; command: string }[];
+  hooks: { type: string; command: string; async?: boolean }[];
 }
 
 function readJson(file: string): Json {
@@ -100,6 +109,7 @@ export function writeAgentConfig(worktree: string): void {
     const hook = {
       type: 'command',
       command: `hangar --quiet status ${status}${event === 'Stop' ? ' --hook' : ''}`,
+      ...(ASYNC_HOOKS.includes(event) && { async: true }),
     };
     const matchers = event === 'Notification' ? WAITING_NOTIFICATIONS : [undefined];
     hooks[event] = [

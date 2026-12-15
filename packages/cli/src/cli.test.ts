@@ -59,6 +59,11 @@ describe('hangar CLI', () => {
   it.each([
     [['status', 'waiting'], 'dev.hangar.agents/session.setStatus', { status: 'waiting' }],
     [
+      ['status', 'working', '--from', 'waiting'],
+      'dev.hangar.agents/session.setStatus',
+      { status: 'working', from: 'waiting' },
+    ],
+    [
       ['describe', 'Login reparieren'],
       'dev.hangar.agents/session.setDescription',
       {
@@ -108,6 +113,10 @@ describe('hangar CLI', () => {
     [['status'], 'Status fehlt oder ist ungültig (working, waiting, background, done, idle)'],
     [
       ['status', 'busy'],
+      'Status fehlt oder ist ungültig (working, waiting, background, done, idle)',
+    ],
+    [
+      ['status', 'working', '--from', 'busy'],
       'Status fehlt oder ist ungültig (working, waiting, background, done, idle)',
     ],
     [['describe'], 'Beschreibung fehlt'],

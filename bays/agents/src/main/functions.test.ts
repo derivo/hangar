@@ -82,6 +82,15 @@ describe('agent bay functions', () => {
     expect(session().status).toBe('background');
   });
 
+  it('changes the status only from the given one (`from`)', () => {
+    call('session.setStatus', { status: 'done' });
+    expect(call('session.setStatus', { status: 'working', from: 'waiting' })).toEqual({ ok: true });
+    expect(session().status).toBe('done');
+    call('session.setStatus', { status: 'waiting' });
+    call('session.setStatus', { status: 'working', from: 'waiting' });
+    expect(session().status).toBe('working');
+  });
+
   it('sets and removes status bar segments, numbers become text', () => {
     call('statusbar.set', { key: 'tokens', value: 1200, type: 'bar', max: 5000 });
     call('statusbar.set', { key: 'worktree', value: '/tmp/x', type: 'path' });
