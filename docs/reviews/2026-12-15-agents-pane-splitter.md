@@ -1,7 +1,7 @@
 # Review: column dividers in the agent bay grid (2026-12-15)
 
 Reviewer: Codex (`codex exec -s read-only`), one round, on the staged diff of
-`feat/agents-pane-splitter` against `origin/main` (ADR 0053). Scope: drag and keyboard
+`feat/agents-pane-splitter` against `origin/main` (ADR 0054). Scope: drag and keyboard
 handling of the divider, width math against `minmax(floor, <w>fr)`, ARIA values,
 persistence, interplay with `layout()`/`capacity()` and the own window, test assumptions.
 Codex did not run tests. The finding was checked against the code.
@@ -18,7 +18,7 @@ column count and the neighbour assertions of the E2E consistent.
 - Measuring the tracks from the DOM (`getComputedStyle(grid).gridTemplateColumns`), as
   Codex suggested, would be exact but needs a layout read on every render; the pure function
   gives the same widths and is unit-tested.
-- Rows have no dividers (ADR 0053, alternatives).
+- Rows have no dividers (ADR 0054, alternatives).
 
 ## Verification
 

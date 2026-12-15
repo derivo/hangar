@@ -1,4 +1,4 @@
-# ADR 0053 – Dividers between grid columns
+# ADR 0054 – Dividers between grid columns
 
 Status: accepted 2026-12-15. Extends [ADR 0010](0010-grid-and-bay-windows.md)
 and [ADR 0048](0048-grid-shrinks-instead-of-scrolling.md).

@@ -42,6 +42,13 @@ export interface RelayOptions {
   /** Lines for the log; never the content of a message. */
   log?: (line: string) => void;
   now?: () => number;
+  /** Time a connection has to sign in before the relay drops it (default 10 s). */
+  authMs?: number;
+  /**
+   * Connections per address not in a workspace yet (signed in or not); more are dropped at
+   * once (default 10). Any key signs in, so only membership frees the place.
+   */
+  maxWaiting?: number;
 }
 
 export interface Relay {
@@ -114,6 +121,8 @@ export async function startRelay(options: RelayOptions): Promise<Relay> {
   const workspace = (name: string) => (Object.hasOwn(state, name) ? state[name] : undefined);
 
   const online = new Map<string, WebSocket>();
+  /** Per address: connections not in a workspace yet. Each holds memory, so few per address. */
+  const waiting = new Map<string, number>();
   // Known once listening (the port may be chosen by the system); no proof is checked before.
   let origin = '';
   // Plain requests: only the health check for the container and monitoring, no content.
@@ -127,18 +136,35 @@ export async function startRelay(options: RelayOptions): Promise<Relay> {
     : createHttpServer(respond);
   const wss = new WebSocketServer({ server: http, maxPayload: MAX_MESSAGE_BYTES });
 
-  wss.on('connection', (ws) => {
+  wss.on('connection', (ws, req) => {
+    // A broken or oversized frame ends in an error event, even one sent along with the upgrade
+    // of a connection dropped below; without a listener it would end the process.
+    ws.on('error', () => ws.terminate());
+    // Per address, not in total: one source cannot lock everyone else out.
+    const address = req.socket.remoteAddress ?? '';
+    const count = waiting.get(address) ?? 0;
+    if (count >= (options.maxWaiting ?? 10)) return ws.terminate();
+    waiting.set(address, count + 1);
+    let counted = true;
+    const admitted = () => {
+      if (!counted) return;
+      counted = false;
+      const left = waiting.get(address)! - 1;
+      if (left) waiting.set(address, left);
+      else waiting.delete(address);
+    };
+    const deadline = setTimeout(() => ws.terminate(), options.authMs ?? 10_000);
     let nonce: string | undefined;
     let identity: IdentityDocument | undefined;
     let me: string | undefined;
     const send = (m: FromRelay) => void push(ws, m);
-    // An oversized frame ends in an error event; without a listener it would end the process.
-    ws.on('error', () => ws.terminate());
     const fail = (message: string) => {
       send({ type: 'error', message });
       ws.close();
     };
     ws.on('close', () => {
+      clearTimeout(deadline);
+      admitted();
       if (me && online.get(me) === ws) online.delete(me);
     });
     ws.on('message', (data) => {
@@ -176,12 +202,14 @@ export async function startRelay(options: RelayOptions): Promise<Relay> {
           );
           if (!ok) return fail('Invalid proof');
           me = fingerprint(identity);
+          clearTimeout(deadline);
           online.get(me)?.close();
           online.set(me, ws);
           log(`connected ${me.slice(0, 16)}`);
           const mine = Object.entries(state)
             .filter(([, w]) => w.members.includes(me!))
             .map(([name, w]) => ({ workspace: name, list: w.list }));
+          if (mine.length) admitted();
           send({ type: 'ready', workspaces: mine });
           // Joined instances a member has not added yet: asked again until someone does.
           for (const { workspace: name } of mine) {
@@ -214,6 +242,7 @@ export async function startRelay(options: RelayOptions): Promise<Relay> {
           }
           state[m.workspace] = { members: [me], invites: [], list: m.list, joined: {} };
           save();
+          admitted();
           log(`workspace created ${m.workspace}`);
           return reply(m.id);
         }
@@ -240,6 +269,7 @@ export async function startRelay(options: RelayOptions): Promise<Relay> {
           w.joined[me] = identity!;
           if (invite.by) (w.invitedBy ??= {})[me] = invite.by;
           save();
+          admitted();
           log(`joined ${m.workspace} ${me.slice(0, 16)}`);
           for (const fp of w.members) {
             const peer = online.get(fp);

@@ -94,14 +94,19 @@ manual step is needed. pnpm reports ignored build scripts of
 - **Security audit 2026-11-17** (source-only, `main` at 2c19132, no
   confirmed finding): of six leads that need validation, the main window's
   navigation guard (#29) and the bridge's Origin check and pairing limit
-  (#30) are fixed. Open: the relay keeps unauthenticated WebSocket
-  connections without deadline or cap (`apps/relay/src/relay.ts`); the
-  server's `/health` checks no `Host` header, so a DNS-rebinding page could
-  read it; a workspace member could freeze the member list at
-  `Number.MAX_SAFE_INTEGER` and so block its own revocation; a revoked member
+  (#30) are fixed, and so are (review
+  `docs/reviews/2026-12-13-relay-server-hardening.md`): the relay's
+  sign-in deadline (10 s) and cap (10 connections per address in no workspace), the
+  loopback `Host` check of the server's `/health`, the member list version
+  bounded by its issue time (ADR 0052) and the sender check of the `shell:*`
+  IPC handlers. Open, needs a decision on the trust model: a revoked member
   could renew its trust through a member it added when the relay withholds
-  the revocation. The `shell:*` IPC handlers still do not check the sender
-  (defense in depth).
+  the revocation (the pair renews each other like any two honest members).
+- **Dependency alerts** (2026-12-13): the 22 `tar` alerts stay open until
+  node-gyp accepts tar 8. `glob` 14 runs under `@electron/asar` 3.4.1 only
+  through a pnpm patch; rimraf 2.6.3 (Squirrel.Windows only) still calls the
+  removed callback API for missing paths with glob characters
+  (`docs/reviews/2026-12-13-deps-security-2.md`).
 - **CI**: First run on 2026-11-04 after the push to
   `git@github.com:derivo/hangar.git`. Since `96332a0` Windows, Linux (with the
   AppImage), SSH, both containers and all macOS E2E tests but one are green.
@@ -165,6 +170,23 @@ manual step is needed. pnpm reports ignored build scripts of
     before the bay views, and the feeds UI did not catch the "Not connected" of its
     first `state()` call. Since 2026-11-12 the feeds UI shows such errors
     (`App.tsx`); 10 of 10 local runs with `--repeat-each=10` passed.
+  - `bays/agents/src/main/sessions.test.ts` "refuses new work once 100 tasks wait"
+    failed once on Windows (PR #75, run 47840502020): it waited at most 1 s
+    (`vi.waitFor` default) for `allocatePort`, which runs after a real `git worktree add`.
+    Since 2026-12-13 the port promise exists before the call and the test does not wait;
+    with a `git` slowed by 0.4 s 5 of 5 runs failed before, 0 of 5 after. Not reproduced
+    on `windows-latest` (0 of 55 runs; git took 83–207 ms there), so a slow git spike or a
+    git error is the likely, not a proven, cause. The test also
+    fails now if the limit were below 100 (Codex). Review:
+    `docs/reviews/2026-12-13-flaky-tests.md`.
+  - `apps/server/src/connections.test.ts` "pairs with a server set up over ssh …" failed
+    once under full-suite load with `Not connected`: its `until` returned silently after
+    2 s while the reconnect over (fake) ssh took over 3 s. Since 2026-12-13 `until` fails
+    instead (15 s bound); with `fake-ssh` slowed by 0.3 s 4 of 6 runs failed before, 0 of 6
+    after. Under heavy load (about 4 × slower) the test still exceeds its 20 s timeout.
+    `e2e/server.spec.ts:56` is not the same cause: 2 of 15 runs under CPU load hung in
+    `app.close()`; the "Not connected" in its log comes from quitting. Cause of the hang
+    not known.
 
   `release.yml` runs as a dry run (`workflow_dispatch`); publishing is untested.
 
@@ -225,6 +247,18 @@ test:linux-server`) and its setup over SSH (`pnpm test:linux-setup`, ADR
     its `CLAUDE_*` and `ANTHROPIC_*` variables ("Transcript saving is
     off"). Fixed: `sessions.ts` filters `CLAUDECODE`, `CLAUDE_*`,
     `ANTHROPIC_*` and `MCP_*` from the inherited environment.
+- **Status after an answer** (ADR 0053, Claude Code 2.1.347, 2026-12-15, interactive
+  `claude` in tmux with logging hooks in a temp folder): `AskUserQuestion` and a
+  permission prompt fire `PreToolUse`, `PermissionRequest` and the notification
+  `permission_prompt`; the answer fires no `UserPromptSubmit`, but `PostToolUse`
+  of the tool – for an approved command only when it has finished (20 s
+  `sleep`: `PostToolUse` 20 s after the approval). A denial fires `Interrupt`
+  with `reason: "permission_denied"` and no `Stop`. Covered by
+  `agent-config.test.ts`, `functions.test.ts`, `cli.test.ts` and
+  `cli.integration.test.ts` (the configured `PostToolUse` command turns
+  `waiting` into `working` and leaves `done` alone). Not checked: the
+  `Interrupt` hook through Hangar in a real session; parallel subagents whose
+  tool ends while a prompt is still open set `working` too early.
 - **`info/exclude`**: Git has no per-worktree exclude. The entries for
   `.mcp.json` and `.claude/settings.local.json` also apply in the main checkout
   (ADR 0008).
@@ -862,7 +896,7 @@ after a cold start`: a stored watched session restores with proxy variables
   100 × 30 (`sessions.test.ts`, `grid.spec.ts` "a new session starts its shell in the size
   of its field": the shell start equals the one size sent). Restored sessions and handovers
   still start at 100 × 30. Review: `docs/reviews/2026-12-13-agents-grid-limits.md`.
-- **Column dividers in the grid** (2026-12-15, ADR 0053): a `separator` between columns
+- **Column dividers in the grid** (2026-12-15, ADR 0054): a `separator` between columns
   resizes its two neighbours (drag, arrows, Home/End, double click for equal widths),
   never below a 60-character field; the shells get one new size on release. Weights in
   `localStorage` `columnWidths`, kept after a restart. Unit `grid.test.ts` "column widths";
@@ -996,7 +1030,7 @@ session shell, black-orange UI, shortcuts, multiple clicks, server
 in operation, workspaces in the UI, handovers, manifest permissions,
 `.bay` packages, installing and rolling back, status "waiting on background",
 agent bay in the local server, board bay, sort the sidebar, documentation in
-English, projects without Git, column dividers in the grid (0053). Open from 0012: the
+English, projects without Git, column dividers in the grid (0054). Open from 0012: the
 index on GitHub Releases (phase 21). Concepts:
 [concept-relay.md](concept-relay.md), [concept-registry.md](concept-registry.md),
 [concept-server.md](concept-server.md); Codex review of the concepts in

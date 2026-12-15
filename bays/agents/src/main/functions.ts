@@ -6,7 +6,10 @@ import type { SessionManager } from './sessions';
 import { SESSION_STATUSES } from './status';
 
 const SetDescription = z.object({ description: z.string().max(200) });
-const SetStatus = z.object({ status: z.enum(SESSION_STATUSES) });
+const SetStatus = z.object({
+  status: z.enum(SESSION_STATUSES),
+  from: z.enum(SESSION_STATUSES).optional(),
+});
 const SegmentKey = z
   .string()
   .regex(/^[A-Za-z0-9_.-]{1,40}$/, '1–40 characters from A-Z, a-z, 0-9, _ . -');
@@ -94,7 +97,8 @@ export function provideFunctions(
   ctx.provide(
     'session.setStatus',
     (args, info) => {
-      manager.setStatus(ownSession(info), parse(SetStatus, args).status);
+      const { status, from } = parse(SetStatus, args);
+      manager.setStatus(ownSession(info), status, from);
       return { ok: true };
     },
     schema(SetStatus),

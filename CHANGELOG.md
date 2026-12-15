@@ -8,12 +8,19 @@ All notable changes to this project. Format based on
 
 ### Added
 
-- Agent bay: a divider between fields side by side resizes the two neighbouring columns (ADR 0053). Drag it, or focus it and use the arrow keys and Home/End; a double click gives all columns equal widths. No field gets narrower than 60 characters, the shells get their new size when the drag ends, and the widths are kept as shares across window resizes and restarts.
+- Agent bay: a divider between fields side by side resizes the two neighbouring columns (ADR 0054). Drag it, or focus it and use the arrow keys and Home/End; a double click gives all columns equal widths. No field gets narrower than 60 characters, the shells get their new size when the drag ends, and the widths are kept as shares across window resizes and restarts.
+
+### Security
+
+- Relay: a connection that has not signed in is dropped after 10 s, and at most 10 connections per address may be in no workspace yet; a member list's version may be at most its issue time in milliseconds, so a member can no longer sign `Number.MAX_SAFE_INTEGER` and block its own revocation (ADR 0052, also checked by every instance). Server: `/health` answers only a loopback `Host` header (DNS rebinding). Desktop: `shell:*` IPC answers only the shell window's own page.
+- Dependabot alerts 34–36 via overrides in `pnpm-workspace.yaml`: `cross-spawn` 7.1.0 is now 7.1.1 (GHSA-w3gc-668g-rf8f), `minimatch` 11.0.8 is now 11.0.10 (GHSA-3924-r96c-gp9w), `glob` 7.2.3 is now 14.0.6 (GHSA-c6wh-w8c3-cv3g; build tools only). glob 14 dropped the callback API, so `patches/@electron__asar@3.4.1.patch` moves asar's file crawl (used by `createPackage`) to the promise API, as asar 4 does. The 22 `tar` alerts still need tar 8 (`docs/reviews/2026-12-13-deps-security-2.md`).
 
 ### Fixed
 
+- Agent bay: after answering a question or a permission prompt in Claude Code, the session goes from "waiting" back to "working" (`PostToolUse`/`PostToolUseFailure` hooks, in the background, only from `waiting`); a denied permission sets "done" (`Interrupt`). Running sessions get the hooks when their shell starts again (ADR 0053). New CLI option `hangar status <s> --from <status>`, new optional `from` in `session.setStatus`.
 - Agent bay: open "Environment variables"/"Schedule job" forms and handover text above a terminal now count toward the minimum size of a grid field, so a field of the minimum size still holds 60 × 16 characters below them (the tallest open content counts for every field).
 - Agent bay: a new session's shell starts in the size of its field instead of 100 × 30 until the first resize; it waits for the terminal's first size, at most 1 s.
+- Tests: two flaky tests fixed at their cause – the agent bay's queue-limit test no longer waits at most 1 s for a real `git worktree add` (failed on Windows CI), and the server connection tests fail on a condition that never holds instead of going on after 2 s to a misleading "Not connected".
 
 ## [0.9.5] - 2026-12-13
 

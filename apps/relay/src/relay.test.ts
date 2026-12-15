@@ -1,12 +1,14 @@
 import { execFileSync } from 'node:child_process';
 import { sign } from 'node:crypto';
 import { mkdtempSync, readFileSync, statSync } from 'node:fs';
+import { connect } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import {
   createIdentity,
   seal,
   signedChallenge,
+  signMemberList,
   Workspace,
   type FromRelay,
   type Identity,
@@ -14,7 +16,7 @@ import {
 } from '@hangar/relay';
 import { afterEach, describe, expect, it } from 'vitest';
 import { WebSocket } from 'ws';
-import { startRelay, type Relay } from './relay';
+import { startRelay, type Relay, type RelayOptions } from './relay';
 
 const OPERATOR = 'operator-token';
 const hasOpenssl = (() => {
@@ -39,7 +41,7 @@ const eve = createIdentity('eve');
 
 const origin = () => new URL(relay!.url).origin;
 
-async function start(now = () => Date.now()) {
+async function start(now = () => Date.now(), more: Partial<RelayOptions> = {}) {
   const dir = mkdtempSync(join(tmpdir(), 'hangar-relay-srv-'));
   const log: string[] = [];
   relay = await startRelay({
@@ -47,6 +49,7 @@ async function start(now = () => Date.now()) {
     operatorToken: OPERATOR,
     log: (l) => log.push(l),
     now,
+    ...more,
   });
   return { dir, log, file: join(dir, 'relay.json') };
 }
@@ -166,6 +169,43 @@ describe('relay: connecting', () => {
     const first = await as(anna);
     await as(anna);
     await first.closed;
+  });
+
+  it('drops a connection that does not sign in before the deadline', async () => {
+    await start(undefined, { authMs: 100 });
+    const idle = await raw();
+    const started = await raw();
+    started.send({ type: 'hello', versions: [1], identity: anna.document });
+    await started.next('challenge');
+    await Promise.all([idle.closed, started.closed]);
+    // Signed in in time: the deadline no longer applies.
+    const a = await as(anna);
+    await new Promise((r) => setTimeout(r, 200));
+    expect(a.ws.readyState).toBe(WebSocket.OPEN);
+  });
+
+  it('keeps at most a few connections per address that are in no workspace yet', async () => {
+    await start(undefined, { maxWaiting: 2 });
+    const first = await as(anna);
+    await raw();
+    // Signed in with any key, but in no workspace: still counts.
+    const full = await raw();
+    await full.closed;
+    expect(
+      await first.request({
+        type: 'create',
+        workspace: 'team',
+        token: OPERATOR,
+        list: Workspace.found('team', anna).list,
+      }),
+    ).toMatchObject({ ok: true });
+    // A member frees its place, at once and when it signs in again.
+    const again = await as(anna);
+    await first.closed;
+    await as(ben);
+    const dropped = await raw();
+    await dropped.closed;
+    expect(again.ws.readyState).toBe(WebSocket.OPEN);
   });
 });
 
@@ -399,6 +439,37 @@ describe('relay: refuses member lists the instances would refuse', () => {
     ).toMatchObject({ ok: true });
   });
 
+  it('a member cannot freeze the list at the largest version and so block its revocation', async () => {
+    const { a, b, ws } = await team();
+    expect(
+      await a.request({
+        type: 'list',
+        list: ws.next(anna, { members: [anna.document, ben.document] }),
+      }),
+    ).toMatchObject({ ok: true });
+    const list = (version: number, signer = ben, members = [anna.document, ben.document]) =>
+      signMemberList(
+        {
+          workspace: 'team',
+          version,
+          issued: new Date().toISOString(),
+          members,
+          revoked: signer === ben ? [] : [ben.fingerprint],
+        },
+        signer,
+      );
+    expect(await b.request({ type: 'list', list: list(Number.MAX_SAFE_INTEGER) })).toMatchObject({
+      ok: false,
+      error: 'Invalid member list',
+    });
+    // The highest version allowed now (the issue time in ms) does not block the revocation.
+    const highest = list(Date.now() - 1000);
+    expect(await b.request({ type: 'list', list: highest })).toMatchObject({ ok: true });
+    expect(
+      await a.request({ type: 'list', list: list(highest.version + 1, anna, [anna.document]) }),
+    ).toMatchObject({ ok: true });
+  });
+
   it('refuses a join without a token string and a list update without a list', async () => {
     const { a } = await team();
     expect(await a.request({ type: 'join', workspace: 'team', token: 5 })).toMatchObject({
@@ -512,6 +583,35 @@ describe('relay: review of phase 15', () => {
     c.ws.send('x'.repeat(2 * 1024 * 1024));
     await c.closed;
     // Still serving: a new instance connects.
+    expect((await as(anna)).ready).toEqual({ type: 'ready', workspaces: [] });
+  });
+
+  it('survives a broken frame sent along with the upgrade while the address is full', async () => {
+    await start(undefined, { maxWaiting: 1 });
+    const idle = await raw();
+    const { port } = new URL(relay!.url);
+    const socket = connect(Number(port), '127.0.0.1');
+    socket.on('error', () => {});
+    // Read what comes (the 101): a paused socket never sees the close.
+    socket.resume();
+    const closed = new Promise((r) => socket.once('close', r));
+    socket.write(
+      [
+        'GET / HTTP/1.1',
+        `Host: 127.0.0.1:${port}`,
+        'Upgrade: websocket',
+        'Connection: Upgrade',
+        'Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==',
+        'Sec-WebSocket-Version: 13',
+        '',
+        '',
+      ].join('\r\n'),
+    );
+    // Reserved opcode 3, masked, no payload: the receiver fails on it.
+    socket.write(Buffer.from([0x83, 0x80, 0, 0, 0, 0]));
+    await closed;
+    idle.ws.close();
+    await idle.closed;
     expect((await as(anna)).ready).toEqual({ type: 'ready', workspaces: [] });
   });
 

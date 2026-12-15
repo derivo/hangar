@@ -29,6 +29,14 @@ export interface RunningServer {
   close(): Promise<void>;
 }
 
+const loopbackHost = (host = '') => {
+  try {
+    return ['127.0.0.1', 'localhost', '[::1]'].includes(new URL(`http://${host}`).hostname);
+  } catch {
+    return false;
+  }
+};
+
 /** Loads the bays, starts MCP, scheduler and `/health`; nothing here needs a display. */
 export async function startServer(
   options: ServerOptions & { tickMs?: number; log?: (line: string) => void },
@@ -91,6 +99,11 @@ export async function startServer(
   const http = createServer((req, res) => {
     if (req.method !== 'GET' || req.url !== '/health') {
       res.writeHead(404).end();
+      return;
+    }
+    // A web page that rebinds its own name to 127.0.0.1 sends that name as Host: no answer.
+    if (!loopbackHost(req.headers.host)) {
+      res.writeHead(403).end();
       return;
     }
     const health = {

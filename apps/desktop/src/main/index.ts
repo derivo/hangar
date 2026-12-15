@@ -328,46 +328,48 @@ async function start(): Promise<void> {
   host.countInbox = async () => ((await workspace('view', [])) as { inbox?: number }).inbox ?? 0;
   host.workspacesChanged();
   const str = (v: unknown) => String(v);
-  ipcMain.handle('shell:workspaces', () => workspace('view', []));
-  ipcMain.handle('shell:workspace.connect', (_e, ...args: unknown[]) => workspace('connect', args));
-  ipcMain.handle('shell:workspace.create', (_e, ...args: unknown[]) => workspace('create', args));
-  ipcMain.handle('shell:workspace.invite', (_e, ...args: unknown[]) => workspace('invite', args));
-  ipcMain.handle('shell:workspace.join', (_e, ...args: unknown[]) => workspace('join', args));
-  ipcMain.handle('shell:workspace.accept', (_e, ...args: unknown[]) => workspace('accept', args));
-  ipcMain.handle('shell:workspace.reject', (_e, ...args: unknown[]) => workspace('reject', args));
-  ipcMain.handle('shell:workspace.remove', (_e, ...args: unknown[]) => workspace('remove', args));
-  ipcMain.handle('shell:workspace.share', (_e, ...args: unknown[]) => workspace('share', args));
-  ipcMain.handle('shell:workspace.trust', (_e, ...args: unknown[]) => workspace('trust', args));
-  ipcMain.handle('shell:workspace.activity', () => workspace('activity', []));
+  host.handleShell('shell:workspaces', () => workspace('view', []));
+  host.handleShell('shell:workspace.connect', (_e, ...args: unknown[]) =>
+    workspace('connect', args),
+  );
+  host.handleShell('shell:workspace.create', (_e, ...args: unknown[]) => workspace('create', args));
+  host.handleShell('shell:workspace.invite', (_e, ...args: unknown[]) => workspace('invite', args));
+  host.handleShell('shell:workspace.join', (_e, ...args: unknown[]) => workspace('join', args));
+  host.handleShell('shell:workspace.accept', (_e, ...args: unknown[]) => workspace('accept', args));
+  host.handleShell('shell:workspace.reject', (_e, ...args: unknown[]) => workspace('reject', args));
+  host.handleShell('shell:workspace.remove', (_e, ...args: unknown[]) => workspace('remove', args));
+  host.handleShell('shell:workspace.share', (_e, ...args: unknown[]) => workspace('share', args));
+  host.handleShell('shell:workspace.trust', (_e, ...args: unknown[]) => workspace('trust', args));
+  host.handleShell('shell:workspace.activity', () => workspace('activity', []));
   // Accepting returns the call's result; the page needs none of it.
-  ipcMain.handle('shell:workspace.acceptInbox', async (_e, ...args: unknown[]) => {
+  host.handleShell('shell:workspace.acceptInbox', async (_e, ...args: unknown[]) => {
     await workspace('acceptInbox', args);
   });
-  ipcMain.handle('shell:workspace.rejectInbox', (_e, ...args: unknown[]) =>
+  host.handleShell('shell:workspace.rejectInbox', (_e, ...args: unknown[]) =>
     workspace('rejectInbox', args),
   );
 
-  ipcMain.handle('shell:bay.catalog', () =>
+  host.handleShell('shell:bay.catalog', () =>
     indexUrl && indexKey ? store.catalog(readSettings(settingsFile).updateChannel) : null,
   );
-  ipcMain.handle('shell:bay.prepare', async (_e, id: unknown, version: unknown) => {
+  host.handleShell('shell:bay.prepare', async (_e, id: unknown, version: unknown) => {
     const p = await store.prepare(str(id), str(version), readSettings(settingsFile).updateChannel);
     const { token, diff, dataVersionChanged } = p;
     return { token, id: p.id, version: p.version, name: p.manifest.name, diff, dataVersionChanged };
   });
-  ipcMain.handle('shell:bay.confirm', (_e, token: unknown) => {
+  host.handleShell('shell:bay.confirm', (_e, token: unknown) => {
     const id = store.confirm(str(token));
     // Only sidebar bays run (ADR 0017): a newly installed one goes there.
     const settings = readSettings(settingsFile);
     if (!settings.bays.includes(id))
       writeSettings(settingsFile, { ...settings, bays: [...settings.bays, id] });
   });
-  ipcMain.handle('shell:bay.cancel', (_e, token: unknown) => store.cancel(str(token)));
-  ipcMain.handle('shell:bay.rollback', (_e, id: unknown) => store.rollback(str(id)));
+  host.handleShell('shell:bay.cancel', (_e, token: unknown) => store.cancel(str(token)));
+  host.handleShell('shell:bay.rollback', (_e, id: unknown) => store.rollback(str(id)));
 
-  ipcMain.handle('shell:settings', () => readSettings(settingsFile));
+  host.handleShell('shell:settings', () => readSettings(settingsFile));
   // The switch of the local server (ADR 0036, step 4b): applies at the next start.
-  ipcMain.handle('shell:localServer.setting', () =>
+  host.handleShell('shell:localServer.setting', () =>
     process.platform === 'darwin'
       ? {
           active: localServer,
@@ -381,31 +383,31 @@ async function start(): Promise<void> {
         }
       : null,
   );
-  ipcMain.handle('shell:localServer.enable', (_e, enabled: unknown) => {
+  host.handleShell('shell:localServer.enable', (_e, enabled: unknown) => {
     writeSettings(settingsFile, { ...readSettings(settingsFile), localServer: enabled === true });
   });
-  ipcMain.on('shell:relaunch', () => {
+  host.onShell('shell:relaunch', () => {
     // The new process inherits this environment.
     passphrase.restore();
     app.relaunch();
     app.quit();
   });
-  ipcMain.handle('shell:updateChannel', (_e, channel: unknown) => {
+  host.handleShell('shell:updateChannel', (_e, channel: unknown) => {
     const updateChannel = channel === 'beta' ? 'beta' : 'stable';
     writeSettings(settingsFile, { ...readSettings(settingsFile), updateChannel });
     startUpdates(updateChannel);
   });
-  ipcMain.handle('shell:update', () => updateStatus());
-  ipcMain.on('shell:update.check', () => checkForUpdates());
-  ipcMain.on('shell:update.install', () => installUpdate());
+  host.handleShell('shell:update', () => updateStatus());
+  host.onShell('shell:update.check', () => checkForUpdates());
+  host.onShell('shell:update.install', () => installUpdate());
   onUpdateStatus((status) => {
     if (host?.window?.isDestroyed() === false) host.window.webContents.send('shell:update', status);
   });
-  ipcMain.handle('shell:language', (_e, language: unknown) => {
+  host.handleShell('shell:language', (_e, language: unknown) => {
     const valid = language === 'de' || language === 'en' ? language : 'system';
     writeSettings(settingsFile, { ...readSettings(settingsFile), language: valid });
   });
-  ipcMain.handle('shell:theme', (_e, theme: unknown) => {
+  host.handleShell('shell:theme', (_e, theme: unknown) => {
     const valid = themeSetting(theme);
     writeSettings(settingsFile, { ...readSettings(settingsFile), theme: valid });
     nativeTheme.themeSource = valid;
@@ -413,7 +415,7 @@ async function start(): Promise<void> {
   // Bay settings (ADR 0023, 0025): only running bays, only declared keys of the declared type.
   const text = (t: { de: string; en: string }) =>
     catalogFor({ de: { t: t.de }, en: { t: t.en } }, locale).t;
-  ipcMain.handle('shell:baySettings', () => {
+  host.handleShell('shell:baySettings', () => {
     const stored = readSettings(settingsFile).baySettings;
     return [...host!.runtimes.values()]
       .filter((r) => r.bay.manifest.settings?.length)
@@ -428,7 +430,7 @@ async function start(): Promise<void> {
         })),
       }));
   });
-  ipcMain.handle('shell:baySetting', (_e, bayId: unknown, key: unknown, value: unknown) => {
+  host.handleShell('shell:baySetting', (_e, bayId: unknown, key: unknown, value: unknown) => {
     const runtime = host!.runtimes.get(bayId as string);
     const declared = runtime?.bay.manifest.settings?.find((s) => s.key === key);
     if (!runtime || !declared || typeof value !== typeof declared.default) return;

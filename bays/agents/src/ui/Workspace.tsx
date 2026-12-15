@@ -31,7 +31,7 @@ const CHROME = { width: 60, height: 280 };
 const CHROME_COLLAPSED = { width: 60, height: 158 };
 // Cell size when the font cannot be measured (tests).
 const FALLBACK_CELL = { width: 8, height: 16 };
-// Column widths set with the dividers, kept in the bay's storage like the grid (ADR 0053).
+// Column widths set with the dividers, kept in the bay's storage like the grid (ADR 0054).
 const COLUMN_WIDTHS = 'columnWidths';
 // An arrow key moves a divider by this many terminal characters.
 const STEP_COLUMNS = 4;

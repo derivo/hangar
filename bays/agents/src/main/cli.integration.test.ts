@@ -67,6 +67,11 @@ describe.skipIf(process.platform === 'win32')('hangar CLI in a real session shel
 
       manager.input(id, 'hangar status waiting && hangar describe "Tests reparieren"\r');
       await until(() => session().status === 'waiting', 'status waiting');
+
+      // Answering a question or a permission prompt fires PostToolUse, not UserPromptSubmit.
+      const answered = settings.hooks.PostToolUse[0].hooks[0].command;
+      manager.input(id, `${answered}\r`);
+      await until(() => session().status === 'working', 'working after the answer');
       await until(() => session().description === 'Tests reparieren', 'description');
 
       manager.input(id, 'hangar statusbar set kontingent 42 --type bar --max 100\r');
@@ -80,6 +85,10 @@ describe.skipIf(process.platform === 'win32')('hangar CLI in a real session shel
       await until(() => manager.buffer(id).includes('exit=0'), 'quiet exit code');
       manager.input(id, 'hangar status done\r');
       await until(() => session().status === 'done', 'status done');
+      // After any other tool call the hook leaves the status alone.
+      manager.input(id, `${answered}; echo "answered=$?"\r`);
+      await until(() => manager.buffer(id).includes('answered=0'), 'answer hook ran');
+      expect(session().status).toBe('done');
     } finally {
       await bay.deactivate!();
       process.env.SHELL = previousShell;
