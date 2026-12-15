@@ -6,6 +6,11 @@ All notable changes to this project. Format based on
 
 ## [Unreleased]
 
+### Fixed
+
+- Agent bay: open "Environment variables"/"Schedule job" forms and handover text above a terminal now count toward the minimum size of a grid field, so a field of the minimum size still holds 60 × 16 characters below them (the tallest open content counts for every field).
+- Agent bay: a new session's shell starts in the size of its field instead of 100 × 30 until the first resize; it waits for the terminal's first size, at most 1 s.
+
 ## [0.9.5] - 2026-12-13
 
 ### Security
