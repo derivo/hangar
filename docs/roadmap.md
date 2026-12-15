@@ -1158,7 +1158,7 @@ packages, STATUS, CHANGELOG "Unreleased", ADR 0049 to "accepted". Codex review
 of the whole diff with `--sandbox read-only`, record in `docs/reviews/`;
 second pass because TLS interception and secrets are involved.
 
-### Step 8 – Hardening (open)
+### Step 8 – Hardening (done)
 
 The twelve confirmed findings of the final review that need more than a small fix
 (`docs/reviews/2026-12-06-proxy-final-review.md`, numbers as there), decided 2026-12-07 as
@@ -1166,13 +1166,26 @@ their own step. **Security** marks a finding that can leak a secret or key or ru
 command. Order: A, then D, then B and C. Each fix starts with a red test; changes to the
 addon with an integration test against a real mitmdump 12.3.1.
 
+**Done** 2026-12-13: all four plans merged – A (#77, ec312d7), D (#76, 9540dea), B (#78,
+690ef81), C (#79, b22fae6); released in 0.9.5. Follow-ups that stay open (not part of a plan):
+
+- **A2**: a buffered body cut off midway (`Content-Length: 1000`, 500 bytes, close) still
+  counts 0 bytes on the failed flow. mitmproxy keeps those bytes in its HTTP layer, not on
+  the flow; documented as a limit in `bays/proxy/CLAUDE.md`
+  (`docs/reviews/2026-12-09-proxy-addon-hardening.md`).
+- **A3** **Security**, needs a decision: `tls.failed` and `tunnel` forward mitmproxy's raw
+  error text, which may quote a broken ClientHello as hex. Replacing it with a category
+  touches the "Pass through this host" hint, which relies on that text
+  (`docs/reviews/2026-12-09-proxy-addon-hardening.md`).
+- **HAR charset**: decoded bodies are not transcoded from a non-UTF-8 `charset` to UTF-8 as
+  HAR 1.2 asks (Codex finding 2 of plan B, `docs/reviews/2026-12-13-proxy-store-har.md`).
+
 **A – addon hardening** (`src/addon/hangar_proxy.py`, `protocol.ts`) – **done** 2026-12-09:
 one red test per finding in `engine.integration.test.ts` ("addon hardening with a real
 mitmdump", mitmdump 12.3.1) and `protocol.test.ts`; record
 `docs/reviews/2026-12-09-proxy-addon-hardening.md`. #3 decided: such requests are streamed
 whatever the method.
-Open from its Codex pass: A2 (a buffered body cut off midway counts 0 bytes) and A3
-(`tls.failed` and `tunnel` errors keep mitmproxy's text).
+Open from its Codex pass: A2 and A3 (follow-ups above).
 
 - #16 **Security**: URLs inside headers that are not secret by name (`Location`, `Referer`)
   keep `?token=…` and user info in events, store, detail, curl and HAR (also `redirectURL`).

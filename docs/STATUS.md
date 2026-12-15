@@ -88,9 +88,9 @@ manual step is needed. pnpm reports ignored build scripts of
   packages, unsigned). Release 0.9.3 is published (tag `v0.9.3`, run
   46465214771, same packages, unsigned; the macOS job got a runner only on
   the third attempt). Release 0.9.4 is published (tag `v0.9.4`, run
-  48296190048, same packages, unsigned) and is the latest published release.
-  Release 0.9.5 is prepared in a pull request (branch `chore/release-0.9.5`)
-  but not tagged or published yet.
+  48296190048, same packages, unsigned). Release 0.9.5 is published (PR #80,
+  merge 614a3b0, tag `v0.9.5`, run 49121949024, 10 assets, unsigned) and is the
+  latest published release.
 - **Security audit 2026-11-17** (source-only, `main` at 2c19132, no
   confirmed finding): of six leads that need validation, the main window's
   navigation guard (#29) and the bridge's Origin check and pairing limit
@@ -600,9 +600,12 @@ after a cold start`: a stored watched session restores with proxy variables
   `docs/reviews/2026-12-06-proxy-final-review.md`: 18 findings, 6 fixed test-first (tests
   named "review 2026-12-06" in `index.test.ts`, `App.test.tsx`, `ca.test.ts` and the agent
   bay's `sessions.test.ts`; the timing-safe password check through
-  `engine.integration.test.ts`), 12 open: roadmap step 8 "Hardening" (plans A addon, D
-  Windows, B store and HAR, C lifecycle; four of them security-relevant). Steps 1–7 are
-  done, step 8 is open. HAR: two exports from E2E runs on macOS (real mitmdump 12.3.1
+  `engine.integration.test.ts`), 12 handed to roadmap step 8 "Hardening" (plans A addon, D
+  Windows, B store and HAR, C lifecycle; four of them security-relevant). Steps 1–8 are
+  done (step 8: #77, #76, #78, #79, released in 0.9.5). Open follow-ups: A2 (a buffered
+  body cut off midway counts 0 bytes, mitmproxy limit), A3 (security: `tls.failed` and
+  `tunnel` forward mitmproxy's raw text, which may quote ClientHello hex; needs a decision
+  because the pass-through hint uses that text), HAR `charset` not transcoded to UTF-8. HAR: two exports from E2E runs on macOS (real mitmdump 12.3.1
   and the fake engine, 1 and 10 entries) valid against the HAR 1.2 schema (`har-validator`
   5.1.5) and own checks; `httpVersion` is empty. axe-core light and dark 0 violations on
   every proxy view (the specs plus a temporary scan of the install hint, the paused view and
