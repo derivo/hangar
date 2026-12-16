@@ -47,5 +47,5 @@ instance would then refuse every later list, including revocations.
   workspace is removed from the stored state and set up again. Accepted, since
   it needs the attack to have happened already.
 - Not covered: a revoked member that renews its trust through a member it added
-  while the relay withholds the revocation (audit lead, still open in
-  `docs/STATUS.md`).
+  while the relay withholds the revocation. Accepted as a known limit
+  (addendum 2026-12-15 in ADR 0011).

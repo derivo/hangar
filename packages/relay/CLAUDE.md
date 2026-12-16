@@ -57,6 +57,12 @@ No Electron dependency.
   stores `vouchedTimes` with it; without them every member counts again
   as freshly confirmed. If only one member renews (`next` with an empty change),
   it expires itself at the others; it needs the renewal of another.
+- Known limit (ADR 0011, addendum 2026-12-15): a revoked member renews its
+  trust through a member it added itself (M adds M2, the relay withholds M's
+  revocation, M2 vouches for M and M for M2). Locally this cannot be told
+  apart from two honest members renewing each other; any rule against it
+  breaks two-member workspaces. Later fix if needed: every instance confirms
+  new members' fingerprints itself.
 - `from` and `epoch` become object keys in the replay state: only a hex fingerprint
   or base64url (16–64 characters), otherwise `Invalid sequence`.
 - The first list checks only its own signature; trust arises from the

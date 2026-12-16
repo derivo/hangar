@@ -100,7 +100,9 @@ flowchart LR
    each other at every connection setup (`hello` names it, the other side
    delivers a newer signed list along with it), and calls are valid only while
    the caller's list is at most seven days old. A lost machine is thus locked out
-   after seven days at the latest, immediately if members are reachable.
+   after seven days at the latest, immediately if members are reachable. This
+   does not hold for a member that added a second key while it was trusted:
+   the two renew each other like two honest members (known limit, ADR 0011).
 
 ## Encryption
 
