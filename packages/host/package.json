@@ -12,7 +12,7 @@
     "@hangar/mcp": "workspace:*",
     "@hangar/scheduler": "workspace:*",
     "@hangar/sdk": "workspace:*",
-    "semver": "^7.8.5",
+    "semver": "^7.8.6",
     "@hangar/relay": "workspace:*",
     "zod": "^4.6.7"
   },
