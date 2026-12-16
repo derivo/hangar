@@ -1,6 +1,6 @@
 # Status
 
-As of 2026-12-13, version 0.9.5. All milestones from
+As of 2026-12-16, version 0.9.6. All milestones from
 [specification-mvp.md](specification-mvp.md) §10 are implemented. Verification ran
 locally on macOS (arm64). The gaps are listed below, the next steps in [roadmap.md](roadmap.md).
 
@@ -89,8 +89,9 @@ manual step is needed. pnpm reports ignored build scripts of
   46465214771, same packages, unsigned; the macOS job got a runner only on
   the third attempt). Release 0.9.4 is published (tag `v0.9.4`, run
   48296190048, same packages, unsigned). Release 0.9.5 is published (PR #80,
-  merge 614a3b0, tag `v0.9.5`, run 49121949024, 10 assets, unsigned) and is the
-  latest published release.
+  merge 614a3b0, tag `v0.9.5`, run 49121949024, 10 assets, unsigned). Release
+  0.9.6 is the latest release: tag `v0.9.6` on the squash merge of its release
+  pull request, built and published by `release.yml` (same packages, unsigned).
 - **Security audit 2026-11-17** (source-only, `main` at 2c19132, no
   confirmed finding): of six leads that need validation, the main window's
   navigation guard (#29) and the bridge's Origin check and pairing limit

@@ -6,6 +6,8 @@ All notable changes to this project. Format based on
 
 ## [Unreleased]
 
+## [0.9.6] - 2026-12-16
+
 ### Added
 
 - Agent bay: a divider between fields side by side resizes the two neighbouring columns (ADR 0054). Drag it, or focus it and use the arrow keys and Home/End; a double click gives all columns equal widths. No field gets narrower than 60 characters, the shells get their new size when the drag ends, and the widths are kept as shares across window resizes and restarts.
