@@ -362,8 +362,9 @@ instances.
   URLs (also inside `Location`, `Content-Location` and `Referer`) read `•••• (n chars)` –
   the same redaction as in the proxy bay's view. `error` of a request is a category
   such as `Server disconnected` or `Protocol error`, never mitmproxy's text; failed TLS
-  connections and tunnels still carry mitmproxy's text (open, see
-  `docs/reviews/2026-12-09-proxy-addon-hardening.md`).
+  connections and tunnels carry mitmproxy's text without the bytes it quotes (hex runs
+  and bytes literals become `…`), at most 200 characters
+  (`docs/reviews/2026-12-15-proxy-error-hex.md`).
 - Bodies are `{ encoding: 'utf8' | 'base64', data }` or `null` (none): `utf8`
   when the bytes decode as UTF-8, else `base64`; compressed bodies stay
   compressed. `messages`: `{ time, direction: 'up' | 'down', kind: 'sse' |

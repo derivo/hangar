@@ -47,6 +47,18 @@ ERRORS = [
     (re.compile(r"tls|ssl|certificate", re.I), "TLS error"),
 ]
 SPEC = "regular@127.0.0.1:"
+# tls.failed and tunnel keep mitmproxy's readable text, but not the bytes it quotes: a broken
+# ClientHello arrives as "Cannot parse ClientHello: <hex of the client's bytes>".
+BYTE_DUMPS = re.compile(r"""\bb'(?:[^'\\]|\\.)*'|\bb"(?:[^"\\]|\\.)*"|\b[0-9a-fA-F]{16,}\b""")
+ERROR_LIMIT = 200
+
+
+def readable(error):
+    """mitmproxy's error text without byte dumps, at most ERROR_LIMIT characters."""
+    if error is None:
+        return None
+    text = BYTE_DUMPS.sub("…", error)
+    return text if len(text) <= ERROR_LIMIT else text[: ERROR_LIMIT - 1] + "…"
 
 
 class Out:
@@ -520,7 +532,7 @@ class HangarProxy:
                 "hostPort": port,
                 "bytesUp": m["up"],
                 "bytesDown": m["down"],
-                "error": flow.error.msg if flow.error else None,
+                "error": readable(flow.error.msg) if flow.error else None,
             }
         )
 
@@ -537,7 +549,7 @@ class HangarProxy:
                 "port": port_of(data.context.client),
                 "host": server.sni or host,
                 "hostPort": port,
-                "error": data.conn.error,
+                "error": readable(data.conn.error),
             }
         )
 

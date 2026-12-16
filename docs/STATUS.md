@@ -640,9 +640,11 @@ after a cold start`: a stored watched session restores with proxy variables
   `engine.integration.test.ts`), 12 handed to roadmap step 8 "Hardening" (plans A addon, D
   Windows, B store and HAR, C lifecycle; four of them security-relevant). Steps 1–8 are
   done (step 8: #77, #76, #78, #79, released in 0.9.5). Open follow-ups: A2 (a buffered
-  body cut off midway counts 0 bytes, mitmproxy limit), A3 (security: `tls.failed` and
-  `tunnel` forward mitmproxy's raw text, which may quote ClientHello hex; needs a decision
-  because the pass-through hint uses that text), HAR `charset` not transcoded to UTF-8. HAR: two exports from E2E runs on macOS (real mitmdump 12.3.1
+  body cut off midway counts 0 bytes, mitmproxy limit), HAR `charset` not transcoded to
+  UTF-8. A3 done (2026-12-15): `tls.failed` and `tunnel` keep mitmproxy's text without hex
+  runs or bytes literals, at most 200 characters (`engine.integration.test.ts`, "never
+  forwards the bytes of a broken ClientHello in tls.failed (A3)", real mitmdump 12.3.1;
+  `docs/reviews/2026-12-15-proxy-error-hex.md`). HAR: two exports from E2E runs on macOS (real mitmdump 12.3.1
   and the fake engine, 1 and 10 entries) valid against the HAR 1.2 schema (`har-validator`
   5.1.5) and own checks; `httpVersion` is empty. axe-core light and dark 0 violations on
   every proxy view (the specs plus a temporary scan of the install hint, the paused view and
