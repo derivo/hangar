@@ -7,9 +7,9 @@ for over 20 minutes and only a manual cancel freed the job.
 
 Reviewer: Codex (`codex exec -s read-only`), on the uncommitted diff.
 
-| # | Finding | Verdict |
-|---|---|---|
-| 1 | P2: the CHANGELOG said the job hung "for up to six hours"; that is GitHub's job limit, not a measured hang time. | Confirmed, wording changed to name the limit. |
+| #   | Finding                                                                                                          | Verdict                                       |
+| --- | ---------------------------------------------------------------------------------------------------------------- | --------------------------------------------- |
+| 1   | P2: the CHANGELOG said the job hung "for up to six hours"; that is GitHub's job limit, not a measured hang time. | Confirmed, wording changed to name the limit. |
 
 Codex found no problem with the syntax or placement: a step-level timeout limits
 only that step. In `release.yml` a timeout fails the `linux-server` job, and the
