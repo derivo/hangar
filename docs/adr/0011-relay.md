@@ -43,6 +43,20 @@ know local callers.
   Arguments are not checked against `inputSchema` (no validator in the repo);
   that stays with the handlers
   ([review](../reviews/2026-11-02-phase-15-relay-server.md)).
+- Addendum 2026-12-15, known limit (decision on the open lead of
+  [review 2026-12-13](../reviews/2026-12-13-relay-server-hardening.md)): the
+  seven-day bound holds against a revoked member alone, not against one that
+  added a second key while it was still trusted. Member M adds M2; the relay
+  withholds M's revocation; M2 signs renewals that vouch for M and M vouches
+  for M2. Locally this is the same as two honest members renewing each other,
+  and every rule against it (an added member may not vouch for its adder, only
+  non-expired signers vouch, a new member is never fresher than its adder)
+  breaks two-member workspaces. Accepted without a code change, since
+  workspaces are small and their members are known. Possible later fix once
+  workspaces contain instances whose owners are not known directly: every
+  instance confirms each new member's fingerprint itself (over a second
+  channel, as on join) before it counts there; existing members would count as
+  confirmed.
 
 ## Alternatives
 

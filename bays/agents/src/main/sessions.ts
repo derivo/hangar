@@ -511,9 +511,10 @@ export class SessionManager {
     }
   }
 
-  setStatus(id: string, status: SessionStatus): void {
+  /** With `from`, only a session in that status changes (hooks that fire on every tool call). */
+  setStatus(id: string, status: SessionStatus, from?: SessionStatus): void {
     const session = this.session(id);
-    if (session.status === status) return;
+    if (session.status === status || (from && session.status !== from)) return;
     session.status = status;
     if (status === 'waiting') {
       const project = this.project(session.projectId);

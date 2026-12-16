@@ -10,7 +10,7 @@ const de = {
   usage: `hangar – meldet einer Hangar-Session Status, Beschreibung und Statusleiste
 
 Aufruf:
-  hangar status <working|waiting|background|done|idle> [--hook]
+  hangar status <working|waiting|background|done|idle> [--hook] [--from <status>]
   hangar describe "<Text>"
   hangar statusbar set ${SEGMENTS}
   hangar statusline   (statusLine von Claude Code: meldet das 5h-Kontingent)
@@ -49,7 +49,7 @@ const en: typeof de = {
   usage: `hangar – reports status, description and status bar to a Hangar session
 
 Usage:
-  hangar status <working|waiting|background|done|idle> [--hook]
+  hangar status <working|waiting|background|done|idle> [--hook] [--from <status>]
   hangar describe "<text>"
   hangar statusbar set ${SEGMENTS}
   hangar statusline   (Claude Code statusLine: reports the 5-hour limit)
@@ -185,19 +185,21 @@ async function toToolCall(
       project: { type: 'string' },
       remote: { type: 'string' },
       hook: { type: 'boolean' },
+      from: { type: 'string' },
     },
   });
   const [command, ...rest] = positionals;
   switch (command) {
     case 'status': {
       const status = rest[0];
-      if (!status || !STATUSES.includes(status)) {
+      const { from } = values;
+      if (!status || !STATUSES.includes(status) || (from && !STATUSES.includes(from))) {
         throw new UsageError(m.invalidStatus(STATUSES.join(', ')));
       }
       const background = values.hook && status === 'done' && backgroundRunning(await readStdin());
       return {
         name: `${BAY}/session.setStatus`,
-        args: { status: background ? 'background' : status },
+        args: { status: background ? 'background' : status, ...(from && { from }) },
       };
     }
     case 'describe': {

@@ -1,5 +1,17 @@
 import { describe, expect, it } from 'vitest';
-import { addField, capacity, closeField, layout, place, prune, type Grid } from './grid';
+import {
+  addField,
+  capacity,
+  closeField,
+  columnWeights,
+  columnWidths,
+  dividerRange,
+  layout,
+  moveDivider,
+  place,
+  prune,
+  type Grid,
+} from './grid';
 
 // A minimum field in pixels (terminal characters plus session header and statusbar).
 const MIN = { width: 660, height: 520 };
@@ -68,5 +80,45 @@ describe('grid fields', () => {
   it('empties fields of sessions that are gone', () => {
     expect(prune(grid, new Set(['c']))).toEqual({ fields: [null, null, 'c'], focus: 1 });
     expect(prune(grid, new Set(['a', 'c']))).toBe(grid);
+  });
+});
+
+describe('column widths', () => {
+  it('uses saved weights only when they match the columns, else equal ones', () => {
+    expect(columnWeights([2, 1], 2)).toEqual([2, 1]);
+    expect(columnWeights([2, 1], 3)).toEqual([1, 1, 1]);
+    expect(columnWeights(undefined, 2)).toEqual([1, 1]);
+    expect(columnWeights('x', 2)).toEqual([1, 1]);
+    expect(columnWeights([1, 0], 2)).toEqual([1, 1]);
+    expect(columnWeights([1, -1], 2)).toEqual([1, 1]);
+    expect(columnWeights([1, Infinity], 2)).toEqual([1, 1]);
+  });
+
+  it('shares the space in proportion to the weights, so a window resize keeps them', () => {
+    expect(columnWidths([1, 1], 1000)).toEqual([500, 500]);
+    expect(columnWidths([3, 1], 1000)).toEqual([750, 250]);
+    expect(columnWidths([3, 1], 2000)).toEqual([1500, 500]);
+  });
+
+  it('gives a column below the floor the floor and the rest to the others, as CSS grid does', () => {
+    expect(columnWidths([3, 1], 1000, 300)).toEqual([700, 300]);
+    expect(columnWidths([6, 3, 1], 1000, 200).map(Math.round)).toEqual([533, 267, 200]);
+    expect(columnWidths([1, 1], 300, 200)).toEqual([200, 200]);
+  });
+
+  it('moves only the two columns next to the divider', () => {
+    expect(moveDivider([400, 400, 400], 0, 500, 100)).toEqual([500, 300, 400]);
+    expect(moveDivider([400, 400, 400], 1, 300, 100)).toEqual([400, 300, 500]);
+  });
+
+  it('keeps both neighbours at the minimum width at least', () => {
+    expect(dividerRange([400, 400], 0, 300)).toEqual({ min: 300, max: 500 });
+    expect(moveDivider([400, 400], 0, 100, 300)).toEqual([300, 500]);
+    expect(moveDivider([400, 400], 0, 900, 300)).toEqual([500, 300]);
+  });
+
+  it('does not move a divider whose columns are already below twice the minimum', () => {
+    expect(dividerRange([250, 300], 0, 300)).toEqual({ min: 250, max: 250 });
+    expect(moveDivider([250, 300], 0, 400, 300)).toEqual([250, 300]);
   });
 });

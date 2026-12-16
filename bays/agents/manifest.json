@@ -24,7 +24,7 @@
     {
       "name": "session.setStatus",
       "sensitive": false,
-      "description": "Reports the status of your own session: working, waiting, background, done or idle."
+      "description": "Reports the status of your own session: working, waiting, background, done or idle. With from, only a session in that status changes."
     },
     {
       "name": "statusbar.set",

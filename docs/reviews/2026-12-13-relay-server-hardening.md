@@ -86,6 +86,10 @@ B without any M2. Options:
 Recommendation: A now, since workspaces are small and their members are known.
 B once workspaces include instances that people do not know directly.
 
+Decision (2026-12-15): A. Documented as a known limit in ADR 0011 (addendum),
+`docs/concept-relay.md`, `packages/relay/CLAUDE.md` and `docs/STATUS.md`; B
+stays the possible later fix.
+
 ## Verification
 
 - Red, then green: `drops a connection that does not sign in before the

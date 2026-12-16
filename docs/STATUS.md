@@ -99,9 +99,12 @@ manual step is needed. pnpm reports ignored build scripts of
   sign-in deadline (10 s) and cap (10 connections per address in no workspace), the
   loopback `Host` check of the server's `/health`, the member list version
   bounded by its issue time (ADR 0052) and the sender check of the `shell:*`
-  IPC handlers. Open, needs a decision on the trust model: a revoked member
-  could renew its trust through a member it added when the relay withholds
-  the revocation (the pair renews each other like any two honest members).
+  IPC handlers. Documented as a known limit (ADR 0011, addendum 2026-12-15),
+  no code change: a revoked member can renew its trust through a member it
+  added when the relay withholds the revocation (the pair renews each other
+  like any two honest members); later fix if workspaces include instances
+  whose owners are not known directly: every instance confirms new members'
+  fingerprints itself.
 - **Dependency alerts** (2026-12-13): the 22 `tar` alerts stay open until
   node-gyp accepts tar 8. `glob` 14 runs under `@electron/asar` 3.4.1 only
   through a pnpm patch; rimraf 2.6.3 (Squirrel.Windows only) still calls the
@@ -247,6 +250,18 @@ test:linux-server`) and its setup over SSH (`pnpm test:linux-setup`, ADR
     its `CLAUDE_*` and `ANTHROPIC_*` variables ("Transcript saving is
     off"). Fixed: `sessions.ts` filters `CLAUDECODE`, `CLAUDE_*`,
     `ANTHROPIC_*` and `MCP_*` from the inherited environment.
+- **Status after an answer** (ADR 0053, Claude Code 2.1.347, 2026-12-15, interactive
+  `claude` in tmux with logging hooks in a temp folder): `AskUserQuestion` and a
+  permission prompt fire `PreToolUse`, `PermissionRequest` and the notification
+  `permission_prompt`; the answer fires no `UserPromptSubmit`, but `PostToolUse`
+  of the tool – for an approved command only when it has finished (20 s
+  `sleep`: `PostToolUse` 20 s after the approval). A denial fires `Interrupt`
+  with `reason: "permission_denied"` and no `Stop`. Covered by
+  `agent-config.test.ts`, `functions.test.ts`, `cli.test.ts` and
+  `cli.integration.test.ts` (the configured `PostToolUse` command turns
+  `waiting` into `working` and leaves `done` alone). Not checked: the
+  `Interrupt` hook through Hangar in a real session; parallel subagents whose
+  tool ends while a prompt is still open set `working` too early.
 - **`info/exclude`**: Git has no per-worktree exclude. The entries for
   `.mcp.json` and `.claude/settings.local.json` also apply in the main checkout
   (ADR 0008).
@@ -886,6 +901,13 @@ after a cold start`: a stored watched session restores with proxy variables
   100 × 30 (`sessions.test.ts`, `grid.spec.ts` "a new session starts its shell in the size
   of its field": the shell start equals the one size sent). Restored sessions and handovers
   still start at 100 × 30. Review: `docs/reviews/2026-12-13-agents-grid-limits.md`.
+- **Column dividers in the grid** (2026-12-15, ADR 0054): a `separator` between columns
+  resizes its two neighbours (drag, arrows, Home/End, double click for equal widths),
+  never below a 60-character field; the shells get one new size on release. Weights in
+  `localStorage` `columnWidths`, kept after a restart. Unit `grid.test.ts` "column widths";
+  E2E `grid-splitter.spec.ts` (6 tests: drag + restart, keyboard + axe light and dark 0
+  findings, minimum, double click, three fields, one resize per shell after the drag).
+  Rows have no dividers. Review: `docs/reviews/2026-12-15-agents-pane-splitter.md`.
 - **Fixed tree header and counts** (2026-11-07): "Add project" stays at the
   top and the session counts at the bottom while the projects scroll; Tab and
   Shift+Tab scroll the focus clear of both (`scroll-padding-block`, WCAG
@@ -1013,7 +1035,7 @@ session shell, black-orange UI, shortcuts, multiple clicks, server
 in operation, workspaces in the UI, handovers, manifest permissions,
 `.bay` packages, installing and rolling back, status "waiting on background",
 agent bay in the local server, board bay, sort the sidebar, documentation in
-English, projects without Git. Open from 0012: the
+English, projects without Git, column dividers in the grid (0054). Open from 0012: the
 index on GitHub Releases (phase 21). Concepts:
 [concept-relay.md](concept-relay.md), [concept-registry.md](concept-registry.md),
 [concept-server.md](concept-server.md); Codex review of the concepts in

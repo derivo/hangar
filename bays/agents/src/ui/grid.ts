@@ -56,3 +56,49 @@ export function prune(grid: Grid, ids: Set<string>): Grid {
   if (grid.fields.every((id) => id === null || ids.has(id))) return grid;
   return { ...grid, fields: grid.fields.map((id) => (id && ids.has(id) ? id : null)) };
 }
+
+/** Relative column widths: the saved ones if there is one positive number per column, else equal. */
+export function columnWeights(saved: unknown, columns: number): number[] {
+  const valid =
+    Array.isArray(saved) &&
+    saved.length === columns &&
+    saved.every((w) => typeof w === 'number' && Number.isFinite(w) && w > 0);
+  return valid ? (saved as number[]) : Array<number>(columns).fill(1);
+}
+
+/**
+ * Column widths in pixels as CSS grid lays out `minmax(floor, <weight>fr)`: `space` (the grid
+ * without its gaps) shared by the weights; a column whose share is below `floor` gets `floor`
+ * and the others share the rest.
+ */
+export function columnWidths(weights: number[], space: number, floor = 0): number[] {
+  const fixed = new Set<number>();
+  for (;;) {
+    const free = space - fixed.size * floor;
+    const sum = weights.reduce((a, w, i) => (fixed.has(i) ? a : a + w), 0);
+    const widths = weights.map((w, i) => (fixed.has(i) ? floor : (free * w) / sum));
+    const under = widths.findIndex((w, i) => !fixed.has(i) && w < floor);
+    if (under === -1) return widths;
+    fixed.add(under);
+  }
+}
+
+/**
+ * Widths the left column of divider `index` (between columns `index` and `index + 1`) may get:
+ * neither neighbour below `min`. Neighbours already too narrow for that keep their widths.
+ */
+export function dividerRange(widths: number[], index: number, min: number) {
+  const left = widths[index]!;
+  const pair = left + widths[index + 1]!;
+  return pair < 2 * min ? { min: left, max: left } : { min, max: pair - min };
+}
+
+/** Gives the left column of divider `index` the width `left` (within its range); others stay. */
+export function moveDivider(widths: number[], index: number, left: number, min: number): number[] {
+  const range = dividerRange(widths, index, min);
+  const next = Math.min(range.max, Math.max(range.min, left));
+  const moved = [...widths];
+  moved[index + 1] = widths[index]! + widths[index + 1]! - next;
+  moved[index] = next;
+  return moved;
+}
