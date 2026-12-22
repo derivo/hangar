@@ -17,7 +17,7 @@
     "@hangar/host": "workspace:*",
     "@hangar/sdk": "workspace:*",
     "@types/ws": "^8.18.2",
-    "vite": "^8.3.5",
+    "vite": "^8.3.7",
     "ws": "^8.23.0"
   }
 }
