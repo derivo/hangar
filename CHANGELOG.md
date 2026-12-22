@@ -10,6 +10,10 @@ All notable changes to this project. Format based on
 
 - CI and release: packaging hangar-server for Linux stops after 15 minutes when it hangs, instead of holding the job until GitHub's six-hour job limit.
 
+### Security
+
+- Dependabot alerts 40, 41, 43 and 44: `semver` 5.7.2 is now 5.7.3, 6.3.1 is now 6.3.2 and our own 7.8.5 is now 7.8.6 (GHSA-rfgr-cjwv-66j6; alert 42 stays open for semver 7.7.4, which app-builder-lib and electron-updater pin as `~7.7.3`), `vite` 8.3.5 is now 8.3.7 (GHSA-p4f5-76q4-ffq7; dev only), `plist` 3.1.0 is now 5.0.1 via an override in `pnpm-workspace.yaml` (GHSA-rwwr-mcmf-whxp; build tools only, 3.1.0 had no binary parser). plist 5 is ESM-only; electron-builder's CommonJS packages load it through `require(esm)`, and the packaged app's `Info.plist` is unchanged (`docs/reviews/2026-12-22-deps-plist.md`).
+
 ## [0.9.6] - 2026-12-16
 
 ### Added

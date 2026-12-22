@@ -28,6 +28,11 @@ onlyBuiltDependencies:
 # pipes into tar.extract() in lib/install.js, and no node-gyp or app-builder-lib
 # release declares tar 8 yet. They stay open until the consumers move.
 # Review: docs/reviews/2026-12-05-deps-security.md.
+# Dependabot GHSA-rwwr-mcmf-whxp: plist < 5.0.1 via app-builder-lib, @electron/osx-sign
+# and @electron/universal; all declare ^3, and no release of them moves to 5, so
+# Dependabot cannot update it. plist 5 is ESM-only with the same parse/build exports;
+# the CommonJS consumers load it through require(esm) (Node >= 22.12).
+# Review: docs/reviews/2026-12-22-deps-plist.md.
 overrides:
   minimatch@>=7.0.0 <11.0.10: 11.0.10
   cross-spawn@>=7.0.0 <7.1.1: 7.1.1
@@ -35,5 +40,6 @@ overrides:
   tar@>=7.0.0 <7.5.24: 7.5.24
   hono@<4.13.16: 4.13.16
   '@hono/node-server@<2.1.6': 2.1.6
+  plist@<5.0.1: 5.0.1
 patchedDependencies:
   '@electron/asar@3.4.1': patches/@electron__asar@3.4.1.patch
