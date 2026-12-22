@@ -106,13 +106,15 @@ manual step is needed. pnpm reports ignored build scripts of
   like any two honest members); later fix if workspaces include instances
   whose owners are not known directly: every instance confirms new members'
   fingerprints itself.
-- **Dependency alerts** (2026-12-22): only the 22 `tar` alerts are open; they
-  stay open until node-gyp accepts tar 8. `plist` 5 (ESM-only) reaches
-  electron-builder's CommonJS packages only through a pnpm override
-  (`docs/reviews/2026-12-22-deps-plist.md`). `glob` 14 runs under
-  `@electron/asar` 3.4.1 only through a pnpm patch; rimraf 2.6.3 (Squirrel.Windows only) still calls the
-  removed callback API for missing paths with glob characters
-  (`docs/reviews/2026-12-13-deps-security-2.md`).
+- **Dependency alerts** (2026-12-22): open are the 22 `tar` alerts, until
+  node-gyp accepts tar 8, and alert 42 (GHSA-rfgr-cjwv-66j6, semver < 7.8.6):
+  app-builder-lib 26.18.0 and electron-updater 6.8.11 pin semver `~7.7.3`, so
+  7.7.4 stays until they move or an override lifts it out of their range.
+  `plist` 5 (ESM-only) reaches electron-builder's CommonJS packages only
+  through a pnpm override (`docs/reviews/2026-12-22-deps-plist.md`). `glob` 14
+  runs under `@electron/asar` 3.4.1 only through a pnpm patch; rimraf 2.6.3
+  (Squirrel.Windows only) still calls the removed callback API for missing
+  paths with glob characters (`docs/reviews/2026-12-13-deps-security-2.md`).
 - **CI**: First run on 2026-11-04 after the push to
   `git@github.com:derivo/hangar.git`. Since `96332a0` Windows, Linux (with the
   AppImage), SSH, both containers and all macOS E2E tests but one are green.
