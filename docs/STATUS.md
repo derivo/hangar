@@ -112,7 +112,9 @@ manual step is needed. pnpm reports ignored build scripts of
   (alert 42, `docs/reviews/2026-12-27-deps-semver.md`); drop it once their
   stable releases declare `~7.8.6`.
   `plist` 5 (ESM-only) reaches electron-builder's CommonJS packages only
-  through a pnpm override (`docs/reviews/2026-12-22-deps-plist.md`). `glob` 14
+  through a pnpm override (`docs/reviews/2026-12-22-deps-plist.md`).
+  `parse5` 8.1.1 (alert 45, auto-dismissed by Dependabot as dev-only) is
+  fixed anyway (`docs/reviews/2026-12-27-deps-parse5.md`). `glob` 14
   runs under `@electron/asar` 3.4.1 only through a pnpm patch; rimraf 2.6.3
   (Squirrel.Windows only) still calls the removed callback API for missing
   paths with glob characters (`docs/reviews/2026-12-13-deps-security-2.md`).
