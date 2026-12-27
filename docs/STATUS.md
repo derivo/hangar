@@ -196,6 +196,15 @@ manual step is needed. pnpm reports ignored build scripts of
     `e2e/server.spec.ts:56` is not the same cause: 2 of 15 runs under CPU load hung in
     `app.close()`; the "Not connected" in its log comes from quitting. Cause of the hang
     not known.
+  - `bays/proxy/src/main/engine.integration.test.ts` "reaches a public HTTPS host with the
+    system roots" failed once on macOS (run 51043486105, attempt 1, `d0f46a4`, 2026-12-22):
+    example.com answered the runner with Cloudflare's 403 "Attention Required" page, and the
+    test expected 200. The test needs the public host: it proves mitmproxy verifies a real
+    public chain against the bundle of system roots (ADR 0049, "Trust"), which a local
+    server with a test CA cannot. Since 2026-12-27 it accepts any status example.com sends,
+    as long as the flow has a `flow.response` with that status and no `flow.error`; a chain
+    the roots lack still fails it (checked with an empty root set: mitmproxy's own 502, no
+    `flow.response`). It still needs the internet.
 
   `release.yml` runs as a dry run (`workflow_dispatch`); publishing is untested.
 
@@ -539,7 +548,7 @@ test:linux-server`) and its setup over SSH (`pnpm test:linux-setup`, ADR
   compression, also when the server claims it unasked, and a 20 MB message ends
   with 1009 and `ws.tooLarge`; a gzip body reaches the bay compressed; `unlisten`
   closes the tunnel and WebSocket of that listener only; `example.com` through
-  the proxy with the system roots (macOS: `cert.pem`, keychain and Node's bundled
+  the proxy with the system roots (any upstream status counts) (macOS: `cert.pem`, keychain and Node's bundled
   roots, without roots the keychain trust settings deny; checked with fixtures
   of the export format, a real denied root not tried). Unit: `protocol.test.ts`, `ca.test.ts`,
   `engine.test.ts` (fake process: backoff, restore order, races), `index.test.ts`.
