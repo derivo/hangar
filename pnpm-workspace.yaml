@@ -14,6 +14,8 @@ onlyBuiltDependencies:
 # in. Pinned to the first fixed release. GHSA-3924-r96c-gp9w (11.0.6–11.0.9): 11.0.10.
 # Dependabot alerts 2–8: hono < 4.13.16 and @hono/node-server < 2.1.6, pulled in by
 # @modelcontextprotocol/sdk. Pinned to the first fixed releases, not the days-old latest.
+# Dependabot GHSA-fchq-xxfc-3c5m (hono < 4.13.26, AWS Lambda adapters only; we use
+# the Node adapter via the SDK's StreamableHTTPServerTransport): 4.13.26.
 # Dependabot GHSA-ghv9-86vm-4v8m: cross-spawn 7.0.x via eslint, electron-builder and
 # @modelcontextprotocol/sdk; all declare ^7.0, so 7.1.0 is in range.
 # GHSA-w3gc-668g-rf8f (< 7.1.1): 7.1.1, also in range.
@@ -38,7 +40,7 @@ overrides:
   cross-spawn@>=7.0.0 <7.1.1: 7.1.1
   glob@<14.0.6: 14.0.6
   tar@>=7.0.0 <7.5.24: 7.5.24
-  hono@<4.13.16: 4.13.16
+  hono@<4.13.26: 4.13.26
   '@hono/node-server@<2.1.6': 2.1.6
   plist@<5.0.1: 5.0.1
 patchedDependencies:
