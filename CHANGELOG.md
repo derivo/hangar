@@ -6,6 +6,8 @@ All notable changes to this project. Format based on
 
 ## [Unreleased]
 
+## [0.9.7] - 2026-12-27
+
 ### Changed
 
 - CI and release: packaging hangar-server for Linux stops after 15 minutes when it hangs, instead of holding the job until GitHub's six-hour job limit.
