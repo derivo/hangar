@@ -33,6 +33,11 @@ onlyBuiltDependencies:
 # Dependabot cannot update it. plist 5 is ESM-only with the same parse/build exports;
 # the CommonJS consumers load it through require(esm) (Node >= 22.12).
 # Review: docs/reviews/2026-12-22-deps-plist.md.
+# Dependabot GHSA-rfgr-cjwv-66j6: semver 7 < 7.8.6 (ReDoS in range parsing) via
+# app-builder-lib and electron-updater, which pin ~7.7.3; only their 27/7 alphas move
+# to ~7.8.6. 7.8.x changes range edge cases only; the version APIs electron-updater
+# calls (parse, valid, prerelease, gt, lt, lte, eq, rcompare) behave the same.
+# Review: docs/reviews/2026-12-27-deps-semver.md.
 overrides:
   minimatch@>=7.0.0 <11.0.10: 11.0.10
   cross-spawn@>=7.0.0 <7.1.1: 7.1.1
@@ -41,5 +46,6 @@ overrides:
   hono@<4.13.16: 4.13.16
   '@hono/node-server@<2.1.6': 2.1.6
   plist@<5.0.1: 5.0.1
+  semver@>=7.0.0 <7.8.6: 7.8.6
 patchedDependencies:
   '@electron/asar@3.4.1': patches/@electron__asar@3.4.1.patch
