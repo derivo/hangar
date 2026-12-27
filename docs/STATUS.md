@@ -106,10 +106,11 @@ manual step is needed. pnpm reports ignored build scripts of
   like any two honest members); later fix if workspaces include instances
   whose owners are not known directly: every instance confirms new members'
   fingerprints itself.
-- **Dependency alerts** (2026-12-22): open are the 22 `tar` alerts, until
-  node-gyp accepts tar 8, and alert 42 (GHSA-rfgr-cjwv-66j6, semver < 7.8.6):
-  app-builder-lib 26.18.0 and electron-updater 6.8.11 pin semver `~7.7.3`, so
-  7.7.4 stays until they move or an override lifts it out of their range.
+- **Dependency alerts** (2026-12-27): open are the 22 `tar` alerts, until
+  node-gyp accepts tar 8. `semver` 7.8.6 reaches app-builder-lib 26.18.0 and
+  electron-updater 6.8.11 (both pin `~7.7.3`) only through a pnpm override
+  (alert 42, `docs/reviews/2026-12-27-deps-semver.md`); drop it once their
+  stable releases declare `~7.8.6`.
   `plist` 5 (ESM-only) reaches electron-builder's CommonJS packages only
   through a pnpm override (`docs/reviews/2026-12-22-deps-plist.md`). `glob` 14
   runs under `@electron/asar` 3.4.1 only through a pnpm patch; rimraf 2.6.3
