@@ -538,13 +538,25 @@ describe.skipIf(missing)(
           res.on('end', () => done({ status: res.statusCode!, body }));
         }).on('error', fail);
       });
-      // A 502 carries mitmproxy's reason, e.g. a certificate the upstream roots lack.
-      expect(answer.status, answer.body.slice(0, 500)).toBe(200);
       t.socket.destroy();
+      // Any status of example.com proves mitmproxy verified its public chain against the
+      // bundle; a bot wall answers runners with 403 (CI 2026-12). A chain the roots lack
+      // ends in flow.error and a 502 of mitmproxy's own, never in flow.response.
+      const flow = await vi.waitFor(() => {
+        const request = events.find(
+          (e) => e.type === 'flow.request' && e.port === B && e.url === 'https://example.com/',
+        );
+        expect(request).toBeDefined();
+        return request as Extract<AddonEvent, { type: 'flow.request' }>;
+      });
       await vi.waitFor(() =>
-        expect(events).toContainEqual(
-          expect.objectContaining({ type: 'flow.request', port: B, url: 'https://example.com/' }),
-        ),
+        expect(
+          events.find((e) => e.type === 'flow.response' && e.id === flow.id),
+          answer.body.slice(0, 500),
+        ).toMatchObject({ status: answer.status }),
+      );
+      expect(events).not.toContainEqual(
+        expect.objectContaining({ type: 'flow.error', id: flow.id }),
       );
     }, 30_000);
   },
