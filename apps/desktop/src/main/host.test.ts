@@ -1368,6 +1368,16 @@ describe('Host: servers', () => {
     badges: { 'dev.test.a': 4 },
   });
 
+  it('closes the views of server bays before their connections, so none calls a closed one', async () => {
+    const { host, servers, viewOf } = await started();
+    servers.servers = [connected()];
+    servers.events.changed();
+    const view = viewOf('remote:srv:dev.test.a')!;
+    servers.closeAll.mockImplementation(() => expect(view.webContents.close).toHaveBeenCalled());
+    await host.stop();
+    expect(servers.closeAll).toHaveReturned();
+  });
+
   it('shows a connected server bay with the local bundle in its own partition', async () => {
     const { host, servers, viewOf, window } = await started();
     servers.servers = [connected()];
