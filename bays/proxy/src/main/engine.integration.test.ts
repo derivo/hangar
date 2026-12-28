@@ -562,15 +562,20 @@ describe.skipIf(missing)(
   },
 );
 
-/** Starts an engine whose mitmdump gets `env` on top of the test's environment. */
-const engineWith = (ca: Ca, env: Record<string, string>) =>
+/** Starts an engine whose mitmdump gets `env` on top of the test's environment and `extra`
+ * arguments before the engine's own. */
+const engineWith = (ca: Ca, env: Record<string, string>, extra: string[] = []) =>
   new MitmEngine({
     ca,
     addonPath: ADDON,
     mitmdumpPath: () => '',
     upstreamCaFile: () => file('ca.pem'),
     spawn: (command, args) =>
-      spawn(command, args, { stdio: 'pipe', windowsHide: true, env: { ...process.env, ...env } }),
+      spawn(command, [...extra, ...args], {
+        stdio: 'pipe',
+        windowsHide: true,
+        env: { ...process.env, ...env },
+      }),
   });
 
 const canConnect = (port: number) =>
@@ -751,6 +756,53 @@ describe.skipIf(missing)(
       expect(all).not.toContain(body.toString('hex'));
       expect(all).not.toContain('16030100');
     });
+
+    it('never forwards byte dumps or long text in the error of a tunnel row (A3)', async () => {
+      // mitmproxy 12.3.1 gives a TCP flow an error only when the TCPLayer itself fails to open
+      // the server connection; with the default `eager` strategy a failed CONNECT is answered
+      // 502 first and no tunnel row exists. So: `lazy`, and a pass-through host nobody listens
+      // on. The real connect error carries no bytes, so an addon loaded before ours appends a
+      // hex dump, a bytes literal and long text to it, as mitmproxy does in tls.failed.
+      const dump = 'c0ffee'.repeat(8);
+      const injector = file('tunnel_error_injector.py');
+      writeFileSync(
+        injector,
+        'def tcp_error(flow):\n' +
+          `    flow.error.msg += " ${dump} b'\\\\x16\\\\x03' " + "tail " * 60\n`,
+      );
+      const lazy = engineWith(ca, {}, ['-s', injector, '--set', 'connection_strategy=lazy']);
+      const seen: AddonEvent[] = [];
+      lazy.onEvent((e) => seen.push(e));
+      const port = await freePort();
+      try {
+        await lazy.listen(port, 'pw');
+        // Picked while the proxy holds its port, so the two never coincide (Codex 2026-12-28).
+        const closedPort = await freePort();
+        await lazy.ignore([`^127\\.0\\.0\\.1:${closedPort}$`]);
+        const t = await tunnel(port, `127.0.0.1:${closedPort}`, 'pw');
+        expect(t.status).toBe(200);
+        t.socket.on('error', () => {});
+        t.socket.write('x');
+        const row = await vi.waitFor(
+          () => {
+            const e = seen.find((e) => e.type === 'tunnel');
+            expect(e).toBeDefined();
+            return e as Extract<AddonEvent, { type: 'tunnel' }>;
+          },
+          { timeout: 10_000 },
+        );
+        t.socket.destroy();
+        expect(row).toMatchObject({ port, host: '127.0.0.1', hostPort: closedPort });
+        expect(row.error).toHaveLength(200);
+        expect(row.error).toMatch(/…$/);
+        expect(row.error).toContain(' … … tail');
+        expect(row.error).not.toMatch(/[0-9a-fA-F]{16}/);
+        expect(row.error).not.toContain("b'");
+        expect(JSON.stringify(seen)).not.toContain(dump);
+      } finally {
+        await lazy.stop();
+      }
+    }, 30_000);
 
     it('ends a failed flow once with its byte counts (#9)', async () => {
       await proxied(`http://127.0.0.1:${raw}/drop`, {
