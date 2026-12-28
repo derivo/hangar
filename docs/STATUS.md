@@ -813,7 +813,8 @@ after a cold start`: a stored watched session restores with proxy variables
   `packages/host/src/bay-store.test.ts`. No built-in key,
   no published index (phase 21: the GitHub remote exists since 2026-11-04; the
   repository is public now, but where index and packages are published is
-  undecided). Review:
+  undecided; parked 2026-12-28: bays ship with the app, no separate bay
+  updates for now). Review:
   `docs/reviews/2026-11-02-phase-20-installation.md`.
 - **Bridge desktop ↔ server, part 10a** (ADR 0019): Pairing with code,
   token, fingerprint, protocol version and error paths backed by
@@ -1055,7 +1056,7 @@ in operation, workspaces in the UI, handovers, manifest permissions,
 `.bay` packages, installing and rolling back, status "waiting on background",
 agent bay in the local server, board bay, sort the sidebar, documentation in
 English, projects without Git, column dividers in the grid (0054). Open from 0012: the
-index on GitHub Releases (phase 21). Concepts:
+index on GitHub Releases (phase 21, parked 2026-12-28). Concepts:
 [concept-relay.md](concept-relay.md), [concept-registry.md](concept-registry.md),
 [concept-server.md](concept-server.md); Codex review of the concepts in
 [reviews/](reviews/2026-10-28-relay-registry.md).
