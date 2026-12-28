@@ -1248,9 +1248,12 @@ and notarization (certificates of the user).
 ## Noted, not yet planned
 
 - **Server on a Linux machine, set up from the app** (wish 2026-11-11,
-  [ADR 0041](adr/0041-remote-linux-server.md)): Linux runtime shipped in the
-  app, setup and updates over SSH as a systemd user unit, pairing without a
-  code, subscription login on one's own machine. Four steps, none done yet.
+  **implemented**, [ADR 0041](adr/0041-remote-linux-server.md)): Linux runtime
+  shipped in the app, setup and updates over SSH as a systemd user unit,
+  pairing without a code, subscription login on one's own machine. All four
+  steps done (Linux package, setup over SSH, update and restart, docs in
+  `docs/server-operations.md`); evidence and what is not checked in
+  [STATUS.md](STATUS.md) ("Server on Linux machines").
 
 - **Sessions survive a restart of Hangar** (ADR 0036, agent bay in the local
   server): step 1 done (runtime copy, LaunchAgent, `listen.json`, `pair-code`,
