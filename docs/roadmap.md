@@ -630,6 +630,10 @@ token. Still to decide: whether index and packages are published there or in
 a separate repository. The built-in public key and a scheduled re-signing of
 the index (it expires) belong to this phase.
 
+**Parked (decision 2026-12-28):** bays ship with the app, no separate bay
+updates for now. Where the index would be hosted (GitHub Pages, a release, a
+branch or a separate repository) stays open.
+
 **Acceptance criteria**
 
 1. The release workflow publishes a signed index; Hangar reports an update and
