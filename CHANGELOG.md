@@ -6,6 +6,11 @@ All notable changes to this project. Format based on
 
 ## [Unreleased]
 
+### Fixed
+
+- Quitting closes the views of server bays before the server connections, so their pages no longer get "Not connected" from calls still under way (`Host.stop()`).
+- Tests: `e2e/server.spec.ts` "pairs with a server … as if it ran here" gets 120 s. It runs the app twice, and under CPU load each `app.close()` waits up to 30 s for Electron's own shutdown of its helper processes; it did not hang (`docs/reviews/2026-12-28-server-spec-close-hang.md`).
+
 ## [0.9.7] - 2026-12-27
 
 ### Changed

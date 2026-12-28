@@ -54,6 +54,9 @@ let server: { child: ChildProcess } | undefined;
 test.afterEach(() => void server?.child.kill());
 
 test('pairs with a server and works with its agent bay as if it ran here (ADR 0019)', async () => {
+  // Two app lifecycles. Under CPU load Electron's own shutdown waits seconds for its helper
+  // processes after `quit` (an empty app up to 16 s, here up to 30 s per `app.close()`).
+  test.setTimeout(120_000);
   const repo = createRepo('remote-shop');
   const s = await startHangarServer(dirname(repo), [repoBays, vaultBays]);
   server = s;

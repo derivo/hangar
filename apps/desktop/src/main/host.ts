@@ -980,6 +980,8 @@ export class Host {
       windows: [...this.bayWindows].map(([win, w]) => ({ ...w, bounds: win.getNormalBounds() })),
     });
     this.stopLog();
+    // A server bay's page still calling its closed connection would get "Not connected".
+    for (const key of [...this.remotes.keys()]) this.closeView(key);
     this.servers.closeAll();
     for (const runtime of this.runtimes.values()) await runtime.deactivate();
   }

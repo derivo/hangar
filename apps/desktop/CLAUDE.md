@@ -66,7 +66,7 @@ bay runtime (context for the main part), IPC between bays and main process.
 - E2E: `repoBays` loads agent and browser bay. Browser functions are `openToAgents` (ADR 0016); `e2e/browser.spec.ts` counts permission dialogs and expects none.
 - If an agent session ends (`unregisterAgentSession`), `host.ts` calls `agentSessionEnded` on every runtime (→ `ctx.onAgentSessionEnded`).
 - After the sidebar bays started, `start()` calls `baysStarted` on every runtime (→ `ctx.onBaysStarted`, ADR 0049); a bay activated later gets it right after its `activate`.
-- On quit the server connections close after the window; `syncRemotes` then aborts (otherwise "Object has been destroyed").
+- On quit `Host.stop()` closes the views of server bays before the server connections (otherwise their pages get "Not connected" from `bay:invoke`). `syncRemotes` aborts once the window is destroyed (otherwise "Object has been destroyed").
 - E2E: `e2e/server.spec.ts` starts `apps/server/dist/hangar-server.mjs` as a child process and reads address, fingerprint and code from its log. Pass `seedBays: []` (also on restart), otherwise `bayPage` finds the local agent bay instead of the server's.
 - E2E: a bay window has the same URL as the view plus `?window=<key>`; `bayPage(app, 'index.html?window=')` finds it.
 - Unit tests: a rejection from a `vi.fn` never counts as unhandled (`vi.fn` attaches a handler itself); whoever checks unhandled rejections passes a plain function as the fake (`bays/browser/src/ui/App.test.tsx`).

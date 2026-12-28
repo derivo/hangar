@@ -197,9 +197,13 @@ manual step is needed. pnpm reports ignored build scripts of
     2 s while the reconnect over (fake) ssh took over 3 s. Since 2026-12-13 `until` fails
     instead (15 s bound); with `fake-ssh` slowed by 0.3 s 4 of 6 runs failed before, 0 of 6
     after. Under heavy load (about 4 × slower) the test still exceeds its 20 s timeout.
-    `e2e/server.spec.ts:56` is not the same cause: 2 of 15 runs under CPU load hung in
-    `app.close()`; the "Not connected" in its log comes from quitting. Cause of the hang
-    not known.
+    `e2e/server.spec.ts:56` is not the same cause: 2 of 15 runs under CPU load timed out in
+    `app.close()`. Not a hang (2026-12-28): the app's quit path finishes in under 0.1 s;
+    after `quit` Electron waits for its starved helper processes (an empty app needs up to
+    16 s, this test up to 30 s per close, and it runs the app twice). The test has 120 s
+    since then; 0 of 24 failed under that load, before 1 of 48. The "Not connected" page
+    errors at quit are gone: `Host.stop()` closes server bay views before the connections.
+    Review: `docs/reviews/2026-12-28-server-spec-close-hang.md`.
   - `bays/proxy/src/main/engine.integration.test.ts` "reaches a public HTTPS host with the
     system roots" failed once on macOS (run 51043486105, attempt 1, `d0f46a4`, 2026-12-22):
     example.com answered the runner with Cloudflare's 403 "Attention Required" page, and the
