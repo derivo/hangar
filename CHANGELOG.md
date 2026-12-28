@@ -6,6 +6,10 @@ All notable changes to this project. Format based on
 
 ## [Unreleased]
 
+### Added
+
+- Tests: the proxy engine test now checks that the error text of a pass-through (`tunnel`) row loses byte dumps and is cut to 200 characters, as it already did for `tls.failed`.
+
 ### Fixed
 
 - Quitting closes the views of server bays before the server connections, so their pages no longer get "Not connected" from calls still under way (`Host.stop()`).

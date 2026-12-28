@@ -667,7 +667,11 @@ after a cold start`: a stored watched session restores with proxy variables
   UTF-8. A3 done (2026-12-15): `tls.failed` and `tunnel` keep mitmproxy's text without hex
   runs or bytes literals, at most 200 characters (`engine.integration.test.ts`, "never
   forwards the bytes of a broken ClientHello in tls.failed (A3)", real mitmdump 12.3.1;
-  `docs/reviews/2026-12-15-proxy-error-hex.md`). HAR: two exports from E2E runs on macOS (real mitmdump 12.3.1
+  `docs/reviews/2026-12-15-proxy-error-hex.md`). The `tunnel` path has its own test since
+  2026-12-28 ("never forwards byte dumps or long text in the error of a tunnel row (A3)": a
+  real `tcp_error` under `connection_strategy=lazy`, its text lengthened by a test addon, as
+  mitmproxy 12.3.1 gives tunnel rows an error only in that mode;
+  `docs/reviews/2026-12-28-proxy-tunnel-test.md`). HAR: two exports from E2E runs on macOS (real mitmdump 12.3.1
   and the fake engine, 1 and 10 entries) valid against the HAR 1.2 schema (`har-validator`
   5.1.5) and own checks; `httpVersion` is empty. axe-core light and dark 0 violations on
   every proxy view (the specs plus a temporary scan of the install hint, the paused view and
