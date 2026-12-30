@@ -84,7 +84,7 @@ Details: [docs/architecture.md](docs/architecture.md). Background:
 
 ## Requirements
 
-- Node.js 22.12 or newer (CI uses 24)
+- Node.js 22.22.2+, 24.15.0+ or 26+ (CI uses 24)
 - pnpm 10 (version in `package.json` under `packageManager`)
 - Git (for worktrees)
 
@@ -115,7 +115,7 @@ the app in dev mode, with its own profile `~/Library/Application Support/Hangar 
 Hangar you work with (`pnpm package`, `release/`) and the one under development
 run side by side, and a restart during development does not end working sessions.
 
-Short form: `./start.sh` checks Node.js (22.12+) and pnpm, installs if needed
+Short form: `./start.sh` checks Node.js (22.22.2+, 24.15.0+ or 26+) and pnpm, installs if needed
 (missing or changed dependencies) and starts `pnpm dev`.
 
 ## For AI agents

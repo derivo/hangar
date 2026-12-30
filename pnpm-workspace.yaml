@@ -28,10 +28,17 @@ onlyBuiltDependencies:
 # only for a missing path with glob characters, and only Squirrel.Windows reaches it.
 # Review: docs/reviews/2026-12-13-deps-security-2.md.
 # Dependabot GHSA-ph3c-p786-j4rp: tar < 7.5.24 via node-gyp and app-builder-lib.
-# The other tar alerts need tar 8, which removed Node streams; node-gyp (^7.5.4)
-# pipes into tar.extract() in lib/install.js, and no node-gyp or app-builder-lib
-# release declares tar 8 yet. They stay open until the consumers move.
 # Review: docs/reviews/2026-12-05-deps-security.md.
+# The other 22 tar alerts need tar 8.0.2 (web streams, no Node streams). node-gyp
+# 13.2.0 declares tar ^8.0.2; @electron/rebuild 4.2.1 (latest, via app-builder-lib)
+# still asks for node-gyp ^12.2.0, whose install.js pipes into tar.extract().
+# node-gyp 13's breaking change is its Node range (^22.22.2 || ^24.15.0 || >=26; CI and
+# Docker use 24); it also moves nopt, which, proc-log, abbrev and undici to new majors.
+# Its API for @electron/rebuild is the same (npmRebuild: false, so packaging does not
+# call it); on Linux node-pty's install compiles with it. app-builder-lib 26 (tar ^7.5.7) calls only create({ file }) and
+# extract({ file }), the same in tar 8; its 27 alphas declare ^8.0.2. Drop both
+# overrides once stable releases move.
+# Review: docs/reviews/2026-12-30-deps-tar.md.
 # Dependabot GHSA-rwwr-mcmf-whxp: plist < 5.0.1 via app-builder-lib, @electron/osx-sign
 # and @electron/universal; all declare ^3, and no release of them moves to 5, so
 # Dependabot cannot update it. plist 5 is ESM-only with the same parse/build exports;
@@ -46,7 +53,8 @@ overrides:
   minimatch@>=7.0.0 <11.0.25: 11.0.25
   cross-spawn@>=7.0.0 <7.1.1: 7.1.1
   glob@<14.0.6: 14.0.6
-  tar@>=7.0.0 <7.5.24: 7.5.24
+  tar@>=7.0.0 <8.0.2: 8.0.2
+  node-gyp@>=12.0.0 <13.2.0: 13.2.0
   hono@<4.13.26: 4.13.26
   '@hono/node-server@<2.1.6': 2.1.6
   plist@<5.0.1: 5.0.1

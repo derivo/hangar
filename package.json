@@ -7,7 +7,7 @@
   "license": "MIT",
   "packageManager": "pnpm@10.34.9",
   "engines": {
-    "node": ">=22.12"
+    "node": "^22.22.2 || ^24.15.0 || >=26"
   },
   "scripts": {
     "postinstall": "node scripts/fix-node-pty.mjs",

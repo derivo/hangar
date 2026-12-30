@@ -9,6 +9,7 @@ All notable changes to this project. Format based on
 ### Security
 
 - Dependabot alert 47: `minimatch` 11.0.10 is now 11.0.25 via the override in `pnpm-workspace.yaml` (GHSA-p9q2-3w37-w9wr, CPU DoS when compiling crafted glob patterns; build and lint tools only). It brings `brace-expansion` 5.1.6 and `@isaacs/nonrecursive-glob-match` 1.1.14 (`docs/reviews/2026-12-30-deps-minimatch.md`).
+- Dependabot alerts 11, 15–22, 24–33 and 37–39 (22 alerts): `tar` 7.5.24 is now 8.0.2 and `node-gyp` 12.4.0 is now 13.2.0, both via overrides in `pnpm-workspace.yaml` (path traversal, symlink and resource exhaustion advisories in extraction; build tools only). node-gyp 13 declares tar 8; `@electron/rebuild` 4.2.1, the latest release, still asks for node-gyp 12, and app-builder-lib 26 for tar 7. node-gyp 13 needs Node ^22.22.2, ^24.15.0 or 26+, so the repository's `engines` (and `./start.sh` and the README) move from 22.12+ to that range (CI and Docker use 24); it keeps the API `@electron/rebuild` uses; a rebuild of node-pty for Electron 45.1.0 with both works. app-builder-lib calls only tar's file-based `create` and `extract`, which tar 8 keeps (`docs/reviews/2026-12-30-deps-tar.md`).
 
 ### Added
 
