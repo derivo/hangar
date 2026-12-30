@@ -39,6 +39,9 @@ onlyBuiltDependencies:
 # extract({ file }), the same in tar 8; its 27 alphas declare ^8.0.2. Drop both
 # overrides once stable releases move.
 # Review: docs/reviews/2026-12-30-deps-tar.md.
+# Dependabot alerts 48–56, 58–61 (tar 8.0.2–8.2.0) and GHSA-h4px-73qx-fmc4 (8.2.0–8.2.1):
+# 8.2.2. The create/extract options node-gyp and app-builder-lib pass are unchanged; 8.2
+# adds sync commands and options. Review: docs/reviews/2026-12-30-deps-tar-8.2.md.
 # Dependabot GHSA-rwwr-mcmf-whxp: plist < 5.0.1 via app-builder-lib, @electron/osx-sign
 # and @electron/universal; all declare ^3, and no release of them moves to 5, so
 # Dependabot cannot update it. plist 5 is ESM-only with the same parse/build exports;
@@ -53,7 +56,7 @@ overrides:
   minimatch@>=7.0.0 <11.0.25: 11.0.25
   cross-spawn@>=7.0.0 <7.1.1: 7.1.1
   glob@<14.0.6: 14.0.6
-  tar@>=7.0.0 <8.0.2: 8.0.2
+  tar@>=7.0.0 <8.2.2: 8.2.2
   node-gyp@>=12.0.0 <13.2.0: 13.2.0
   hono@<4.13.26: 4.13.26
   '@hono/node-server@<2.1.6': 2.1.6
