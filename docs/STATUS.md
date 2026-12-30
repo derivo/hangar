@@ -108,8 +108,9 @@ manual step is needed. pnpm reports ignored build scripts of
   like any two honest members); later fix if workspaces include instances
   whose owners are not known directly: every instance confirms new members'
   fingerprints itself.
-- **Dependency alerts** (2026-12-27): open are the 22 `tar` alerts, until
-  node-gyp accepts tar 8. `semver` 7.8.6 reaches app-builder-lib 26.18.0 and
+- **Dependency alerts** (2026-12-30): open are the 22 `tar` alerts, until
+  node-gyp accepts tar 8. `minimatch` 11.0.25 (alert 47) comes from the
+  override in `pnpm-workspace.yaml` (`docs/reviews/2026-12-30-deps-minimatch.md`). `semver` 7.8.6 reaches app-builder-lib 26.18.0 and
   electron-updater 6.8.11 (both pin `~7.7.3`) only through a pnpm override
   (alert 42, `docs/reviews/2026-12-27-deps-semver.md`); drop it once their
   stable releases declare `~7.8.6`.
