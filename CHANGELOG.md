@@ -6,6 +6,10 @@ All notable changes to this project. Format based on
 
 ## [Unreleased]
 
+### Security
+
+- Dependabot alert 47: `minimatch` 11.0.10 is now 11.0.25 via the override in `pnpm-workspace.yaml` (GHSA-p9q2-3w37-w9wr, CPU DoS when compiling crafted glob patterns; build and lint tools only). It brings `brace-expansion` 5.1.6 and `@isaacs/nonrecursive-glob-match` 1.1.14 (`docs/reviews/2026-12-30-deps-minimatch.md`).
+
 ### Added
 
 - Tests: the proxy engine test now checks that the error text of a pass-through (`tunnel`) row loses byte dumps and is cut to 200 characters, as it already did for `tls.failed`.

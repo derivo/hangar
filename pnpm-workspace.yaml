@@ -12,6 +12,8 @@ onlyBuiltDependencies:
 # Dependabot GHSA-g3hv-75wg-m249 (minimatch 7–11.0.0), GHSA-cf2h-pxjq-68xw
 # (11.0.0–11.0.6) and GHSA-c859-jr93-m5j4 (7.4.0–11.0.7): only build tools pull it
 # in. Pinned to the first fixed release. GHSA-3924-r96c-gp9w (11.0.6–11.0.9): 11.0.10.
+# Dependabot alert 47, GHSA-p9q2-3w37-w9wr (11.0.0–11.0.24, mergeRows CPU DoS): 11.0.25.
+# Review: docs/reviews/2026-12-30-deps-minimatch.md.
 # Dependabot alerts 2–8: hono < 4.13.16 and @hono/node-server < 2.1.6, pulled in by
 # @modelcontextprotocol/sdk. Pinned to the first fixed releases, not the days-old latest.
 # Dependabot GHSA-fchq-xxfc-3c5m (hono < 4.13.26, AWS Lambda adapters only; we use
@@ -41,7 +43,7 @@ onlyBuiltDependencies:
 # calls (parse, valid, prerelease, gt, lt, lte, eq, rcompare) behave the same.
 # Review: docs/reviews/2026-12-27-deps-semver.md.
 overrides:
-  minimatch@>=7.0.0 <11.0.10: 11.0.10
+  minimatch@>=7.0.0 <11.0.25: 11.0.25
   cross-spawn@>=7.0.0 <7.1.1: 7.1.1
   glob@<14.0.6: 14.0.6
   tar@>=7.0.0 <7.5.24: 7.5.24
