@@ -1,6 +1,7 @@
 # ADR 0047 – Workers: Hangar servers that work the person's board
 
-Status: proposed 2026-11-16. Builds on [ADR 0046](0046-workspace-inbox-and-activity-log.md)
+Status: accepted 2027-01-01 (decisions of the person and the second design
+review below; not implemented yet). Proposed 2026-11-16. Builds on [ADR 0046](0046-workspace-inbox-and-activity-log.md)
 (inbox, trust, log), [ADR 0037](0037-board-bay.md) (board over workspaces),
 [ADR 0018](0018-headless-server.md) and [ADR 0041](0041-remote-linux-server.md)
 (server on Linux machines).
@@ -112,6 +113,177 @@ These override the decision above where they differ.
   releases; `agentExited` continues with push and finish; `pushed` finishes. A
   restored shell is no proof of a running agent.
 
+## Decisions of the person (2027-01-01)
+
+These override the decision and the corrections above where they differ.
+
+1. **Agent login: subscription allowed.** The agent on the worker may sign in
+   with the person's subscription (for example Claude Pro or Max), through the
+   path of [ADR 0041](0041-remote-linux-server.md) decision 6: the person signs
+   in once in a session on the machine, the worker runs use that login. This is
+   the person's choice, at their own risk (see Consequences). An API key in the
+   environment file stays possible.
+2. **Credentials in `server.env`** (the service's `EnvironmentFile=`, mode
+   600, outside every project). Worker variables carry the prefix
+   `HANGAR_WORKER_`. Two code changes follow:
+   - The setup today rewrites `server.env` with `PATH` only on every run
+     (`packages/bridge/src/setup.ts:247-253`). It merges instead: it replaces
+     the `PATH` line and keeps every other line.
+   - Sessions today inherit the whole `process.env`
+     (`bays/agents/src/main/sessions.ts:805-818`). `HANGAR_WORKER_*` variables
+     are removed from every session and job environment. The worker run gets
+     the agent's variables with the prefix removed (for example
+     `HANGAR_WORKER_ANTHROPIC_API_KEY` as `ANTHROPIC_API_KEY`).
+     `HANGAR_WORKER_GIT_TOKEN` never reaches the agent process; only the loop
+     uses it for push and pull request.
+3. **Result: branch and pull request.** The worker pushes
+   `hangar/task-<id>` (suffix `-<n>` if the branch exists on the remote, never
+   forced) and then opens a pull request. It never merges. Push and pull
+   request both need a fresh lease (corrections above).
+   - Push over HTTPS authenticates with `HANGAR_WORKER_GIT_TOKEN` through a
+     one-shot `GIT_ASKPASS` helper; the token is never written into the remote
+     URL or `.git/config`. An SSH remote uses the machine's key.
+   - Pull request: GitHub REST with `fetch`
+     (`POST /repos/<owner>/<repo>/pulls`, head the task branch, base the
+     default branch, title the task title, body task id, worker name and the
+     note). GitHub only for now, no `gh` dependency. Other hosts: push only,
+     the note says so. A failed pull request does not undo the push; the note
+     names the branch and the error.
+   - The token needs write access to contents and pull requests of that one
+     repository. It cannot be kept away from the default branch by itself: a
+     branch protection or ruleset on the default branch is required (setup
+     docs name it).
+4. **Defaults:** 1 slot, 60 minutes per task; both changeable per project in
+   the worker setting.
+5. **Cancel by editing.** The board gains an edit function (title,
+   description): UI channel `edit` and `task.edit` (for agents the rules of
+   `task.note`; from another instance an inbox function, ADR 0046). A worker's
+   running task is cancelled when the owner edits, reopens or deletes it. The
+   worker learns it from its next `task.renew` (rejected: revision changed,
+   claim gone or unknown task), so within one minute.
+6. **`origin` for every task.** Today only tasks of remote callers carry
+   `origin` (`bays/board/src/main/board.ts:9-14,40`,
+   `bays/board/src/main/index.ts:64-68`); local ones only `createdBy`
+   (`board.ts:38`). Local tasks get `origin` with the instance's own name and
+   fingerprint (the identity of ADR 0011; with a local server the same
+   identity, ADR 0036) and no workspace. The worker takes only tasks whose
+   `origin.fingerprint` is the owner's fingerprint from the worker setting.
+   Tasks stored before this change have no `origin` and are never taken.
+7. **Job runner: SIGTERM first, for all jobs.** Today a kill sends SIGKILL to
+   the process group at once (`bays/agents/src/main/job-process.ts:60-75`).
+   It sends SIGTERM to the group and SIGKILL after 10 s, for every job, not
+   only worker runs.
+8. **Owner-side rights stored at setup.** `task.list`, `task.claim` and
+   `task.renew` are not inbox functions; for a remote caller the bus asks the
+   stored rule or the dialog (`packages/bus/src/bus.ts:336-350` and after).
+   Setting up the worker stores on the owner an allow rule for exactly the
+   worker's subject (`remote:<full fingerprint>/dev.hangar.agents`) and the
+   board's non-inbox `task.*` functions, together with the share of the
+   project. An allow rule does not open inbox functions (`bus.ts:337-339`);
+   see "Trust in both directions".
+9. **Order:** this ADR first, then the PR packages of the plan. A check-in with
+   the person after at most three PRs.
+10. **Tests:** a container test with a stub agent until the end; a real run on
+    virtual machines last.
+
+### Trust in both directions
+
+- **Worker trusts owner.** ADR 0046 defers the trust option at server join to
+  this ADR (`docs/adr/0046-workspace-inbox-and-activity-log.md:117-119`).
+  Worker setup sets "accept automatically" on the worker for the owner's
+  fingerprint and nobody else.
+- **Owner and the worker's results (open, needs the person).**
+  `task.finish` stores a note, so by the ADR 0046 correction it is an inbox
+  function, and an allow rule does not pass it (`bus.ts:337-339`). Three
+  ways, to be decided before package 1 (board API):
+  - the owner trusts the worker ("accept automatically" for its fingerprint):
+    results arrive at once, but the worker may then also add tasks and notes
+    on the owner's board without approval;
+  - results wait in the owner's inbox: every finished task needs one accept
+    on the owner; the lease must then end at the queued finish, not at the
+    accept;
+  - an exception to the ADR 0046 rule for `task.finish` of the current claim
+    holder (the note is bounded and the caller holds a valid `claimId`).
+
+## State of the code (2027-01-01)
+
+Checked against `main`; what the loop must not assume.
+
+- **Holder identity.** The relay never sends a session id
+  (`packages/relay/src/client.ts:694-714`, the caller it builds at `:755-761`
+  has none), so the board names every remote holder `remote:<fp>/`
+  (`bays/board/src/main/index.ts:61`). All slots of one worker are the same
+  holder. The `claimId` is the real identity of an attempt.
+- **Claim.** `claim` today rejects only `done` (`board.ts:103-107`); the same
+  holder may claim a task in `doing` again. There is no revision (only
+  `updatedAt`), no `claimId`, renew, release, finish or lease. Remote holders
+  are never freed (`index.ts:90-91`); only the person reopens them.
+- **Remote `uses`.** The manifest schema accepts only exact
+  `<bay-id>/<function>` (`packages/sdk/src/manifest.ts:101-110`), the host
+  compares exactly (`packages/host/src/bay-runtime.ts:208-215`), and ADR 0032
+  allows no patterns. A remote bay is registered as
+  `remote.<name slug>-<fingerprint>.<bay-id>` (`packages/relay/src/client.ts:90-97,622-650`),
+  so its id changes with the display name. New code: exact entries
+  `remote:dev.hangar.board/<function>` (one per function, no wildcard);
+  `ctx.call` resolves `remote:` targets to the registered bay of the owner
+  fingerprint from the worker setting and refuses every other fingerprint.
+- **Worktree.** A worktree session gets the fixed branch `hangar/<id8>`
+  (`bays/agents/src/main/sessions.ts:405`) and `addWorktree` runs no fetch
+  (`bays/agents/src/main/git.ts:51-59`). The loop needs a branch name of its
+  own and a fetch of the default branch before the worktree.
+- **Output.** `startJobProcess` keeps only the last output line, 200
+  characters (`bays/agents/src/main/job-process.ts:23-31`). The note needs the
+  last lines (at most 20 lines, 2,000 characters, the board's note limit).
+- **Usage limits.** `claude -p` runs without the statusline, so the quota of
+  ADR 0024 is not available in a worker run. A limit is detected from the
+  exit code and the output message (a known message per agent client,
+  including its reset time). A run that hits a limit releases the task and
+  pauses the worker until the reset; without a readable reset time for 60
+  minutes. An unknown message counts as failure.
+
+## Corrections from the second design review (Codex, 2027-01-01)
+
+These refine the decisions of 2027-01-01; review record
+[2027-01-01-workers-adr.md](../reviews/2027-01-01-workers-adr.md).
+
+- **Renew right before push and pull request.** Instead of "a renew within the
+  last 2 minutes", the worker renews immediately before the push and again
+  before opening the pull request; a rejected renew stops there with a note.
+  This narrows the window for a cancel, it is no guarantee: an edit between
+  the renew and the push still lets a branch reach the remote, never a merge.
+- **Pull request in the run record.** New phase `prOpened` with the URL
+  between `pushed` and `finished`. After a restart in `pushed` the worker
+  first looks for an open pull request of the task branch
+  (`GET /repos/<owner>/<repo>/pulls?head=<owner>:<branch>`) and creates one
+  only if there is none.
+- **`task.finish` is idempotent per `claimId`.** The board stores the
+  `claimId` of a finished attempt; a repeat answers the stored result. The
+  outbox keeps an entry until an answer or a rejection, so a lost answer is
+  sent again without a second note.
+- **Push through the Git wrapper.** `gitEnv` removes every `GIT_*` variable
+  (`bays/agents/src/main/git.ts:13-16`), `GIT_ASKPASS` included. The push adds
+  only its own `GIT_ASKPASS` (a helper file, mode 700, in a temporary
+  directory, removed after the call) to the filtered environment.
+- **Resolution by workspace and fingerprint.** The worker setting stores the
+  owner's workspace and full fingerprint. A `remote:` target resolves only to
+  a bay registered for that peer in that workspace (the relay client keeps
+  the first registration when a function is known through two workspaces,
+  `packages/relay/src/client.ts:650-652`); membership and share are checked by
+  the owner as today.
+- **Credentials and bays.** Filtering the session and job environment does
+  not hide `server.env` from code in the server process: bays run in it
+  without an operating system sandbox (ADR 0032). On a worker every bay is
+  therefore trusted with the credentials; the server image carries only
+  bundled bays. A separate worker process is a later decision. The setup
+  sets mode 600 on an existing `server.env` too (`umask 077` at
+  `packages/bridge/src/setup.ts:249` covers only a new file).
+- **Prompt injection stays a risk.** Tasks from the owner's instance include
+  tasks the owner's agents created, possibly from text they read elsewhere.
+  `hangar task` prints title and description as a delimited data block with
+  the line of ADR 0046; the marker is no protection. The agent runs with the
+  rights of the server user in the project; the Git token is kept out of its
+  environment (decision 2), the agent's own key is not.
+
 ## Alternatives
 
 - **A scheduled job per machine** (`claude -p "take the next task"` every few
@@ -125,46 +297,73 @@ These override the decision above where they differ.
 ## Consequences
 
 - Workers run with the owner's trust: an owner's task is carried out without a
-  person on the machine. Tasks are text from the owner only; the inbox keeps
-  everyone else out. A worker machine holds nothing but the project and its
-  credential.
-- Using subscriptions of AI providers on unattended machines may break their
-  terms (several personal subscriptions for parallel automated work in
-  particular). To be checked per provider before rollout; API keys or business
-  plans are the intended way for automation.
-- The board gains `origin` per task, `task.release` (ADR 0037 rejected it for
-  local agents; it is only for remote holders) and `task.renew` with a lease;
-  `docs/mcp.md` and the board's `CLAUDE.md` change.
+  person on the machine. Tasks come from the owner's instance only; the inbox
+  keeps everyone else out. Text the owner's agents put into tasks is still a
+  prompt-injection path (second review). A worker machine holds nothing but
+  the project and its credentials.
+- The person chose subscription login for workers (decision 1). Using a
+  personal subscription on unattended machines, several of them for parallel
+  automated work in particular, may break the provider's terms; not checked.
+  It is the person's risk. API keys or business plans stay possible through
+  `server.env` and need no code change.
+- Usage limits of a subscription hit workers harder than a person; limit
+  detection from the exit message is therefore part of the loop, not an
+  extra.
+- The board gains `origin` for every task, `task.edit` with an edit form in
+  the UI, a revision, `claimId`, a lease, `task.renew` and `task.finish`
+  (`task.release` of the first draft is folded into `task.finish`; ADR 0037
+  rejected release for local agents). `docs/mcp.md` and the board's
+  `CLAUDE.md` change.
+- The job runner's SIGTERM grace changes every job, not only workers: a job
+  that ignores SIGTERM ends 10 s later than today.
+- The setup keeps lines in `server.env` it did not write; removing a key is a
+  manual edit.
 - Windows workers are not planned (the agent bay finds no processes there, the
   server runs on Linux).
 
 ## Plan
 
-Requires ADR 0046 steps 1–4. Each step: red test first, Codex review, record in
-`docs/reviews/`.
+Replaces the plan of 2026-11-16. Requires ADR 0046 (done). One PR per package;
+each: red test first, Codex review, record in `docs/reviews/`, docs in the same
+PR. Check-in with the person after at most three PRs (after package 3).
 
-1. **Board:** `origin` per task and note from the caller, claim only from
-   `open` with `claimId` and revision, `task.renew`, `task.release`,
-   `task.finish`, lease expiry, cancel signal when the owner changes a claimed
-   task. Unit tests, integration test over a real relay.
-2. **`hangar task`** in the CLI: prints the session's task with origin. CLI
-   test.
-3. **Worker setting** in the agent bay project (owner, command, slots, time
-   limit), remote `uses` with grant provisioning, environment file for
-   credentials; UI on the paired desktop. Unit and component tests.
-4. **Loop** in the agent bay: claim, worktree on branch, run, push, note, done
-   or release; time limit; slots; lease renewal; outbox; run record and restart
-   recovery per phase; push only with a fresh lease;
-   cancel; usage-limit pause; branch suffix; disk cleanup; health state. Unit
-   tests per case with a fake board, a fake clock and a temporary repository
-   (`mkdtemp`, rule 8).
-5. **Integration test** in `apps/relay`: owner instance with board, two worker
-   instances; four tasks, each done once, branches pushed to a temporary bare
-   repository, a task of a third member skipped; chaos cases: relay restart
-   during a run (outbox delivers), a worker killed (lease expires, the other
-   takes the task), the owner cancels a running task.
+0. **This ADR** accepted, decisions recorded. _Done when:_ merged.
+1. **Board API.** `origin` for every task; revision; `task.edit` and the UI
+   edit form; claim only from `open` with `claimId` and revision; `task.renew`
+   with lease, `task.finish`; expired lease opens the task again; renew
+   rejected after edit, reopen, delete. _Done when:_ unit tests per rule,
+   board relay integration test green, component and E2E test of the edit
+   form (edge-case matrix, axe light/dark).
+2. **`hangar task`** in the CLI: prints the run's task with origin and the
+   untrusted-input line of ADR 0046. _Done when:_ CLI test green.
+3. **Worker setting and environment.** Worker setting per project (owner
+   fingerprint, command, slots 1, time limit 60 min); remote `uses` entries
+   resolved by fingerprint; trust at join on the worker; allow rule and share
+   on the owner; setup merges `server.env`; `HANGAR_WORKER_*` removed from
+   session and job environments; UI on the paired desktop. _Done when:_ unit
+   tests (resolution refuses another fingerprint or workspace and a renamed
+   instance keeps working, merge keeps keys and sets mode 600, sessions see no worker variable), component
+   tests of the setting.
+4. **Loop**, in several PRs:
+   - 4a **Job runner:** SIGTERM, SIGKILL after 10 s, for all jobs; last lines
+     of the output. _Done when:_ job-process tests for a process that ignores
+     SIGTERM and one that exits on it.
+   - 4b **Core:** claim, fetch, worktree on `hangar/task-<id>[-<n>]`, run,
+     renew right before push and before the pull request, pull request (GitHub
+     REST, existing one found after a restart), `task.finish` idempotent per
+     `claimId`, run record with `prOpened`. _Done when:_ unit tests with a fake board, fake clock, fake
+     GitHub and a temporary repository (`mkdtemp`, rule 8).
+   - 4c **Resilience:** renew and cancel, outbox, restart recovery per phase,
+     usage-limit pause, disk cleanup, health state. _Done when:_ one unit test
+     per case.
+5. **Integration test** in `apps/relay`: owner with board, two workers; four
+   tasks, each done once, branches in a temporary bare repository, a task of a
+   third member skipped; relay restart during a run, a worker killed, the
+   owner edits a running task. _Done when:_ green in CI.
 6. **Container test:** worker in the server image with a stub agent command.
-7. **Docs:** `docs/server-operations.md` (setting up a worker), `docs/mcp.md`,
-   CHANGELOG, STATUS; this ADR to "accepted".
-8. **Real run** as in the relay test plan: public relay, three worker machines,
-   ten tasks, result branches reviewed by the person.
+   _Done when:_ `pnpm` script green locally and in CI.
+7. **Docs:** `docs/server-operations.md` (setting up a worker, token scope,
+   branch protection), `docs/mcp.md`, CHANGELOG, STATUS. _Done when:_ claims
+   checked against the code.
+8. **Real run** at the end: public relay, worker virtual machines, ten tasks,
+   result pull requests reviewed by the person.
