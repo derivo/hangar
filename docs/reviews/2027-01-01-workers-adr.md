@@ -30,14 +30,17 @@ branch without fetch (`bays/agents/src/main/sessions.ts:405`,
 ## Codex findings
 
 1. **High – the rule for results (`task.finish`) is open.** Valid; an allow
-   rule does not pass an inbox function (`bus.ts:337-339`). Not decided here:
-   it changes the trust the person set (decision 8) or ADR 0046. The ADR lists
-   three ways under "Trust in both directions"; open question for the person.
+   rule does not pass an inbox function (`bus.ts:337-339`). Resolved by the
+   person (2027-01-01): exception to ADR 0046 for `task.finish` only, which
+   runs without the inbox and only with the caller's current `claimId`;
+   `task.add`, `task.note` and the rest stay in the inbox. Recorded in the
+   ADR ("Trust in both directions") and in the acceptance of package 1.
 2. **High – "tasks from the owner only" does not stop prompt injection.**
    Valid: the owner's agents may create tasks from text they read elsewhere,
    and ADR 0046 says the marker is no protection. Adopted as a named risk;
    `hangar task` prints the task as a delimited data block. A stricter rule
-   (only tasks the person typed) would narrow decision 6; open question.
+   (only tasks the person typed) would narrow decision 6; the person kept
+   decision 6 (2027-01-01).
 3. **High – `server.env` is readable by every bay in the server process.**
    Valid: `EnvironmentFile=` (`setup.ts:186`) feeds the server process, bays
    run in it without a sandbox (ADR 0032, consequences). Adopted: every bay on
@@ -61,5 +64,5 @@ branch without fetch (`bays/agents/src/main/sessions.ts:405`,
    workspaces (`client.ts:650-652`). Adopted: the worker setting stores the
    workspace; a `remote:` target resolves only within it.
 
-Rejected: none. Codex could not run `git diff` in its sandbox and reviewed the
+Rejected: none. Open: none. Codex could not run `git diff` in its sandbox and reviewed the
 file as it stood; it ran no tests.

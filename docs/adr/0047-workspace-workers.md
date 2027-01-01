@@ -192,18 +192,18 @@ These override the decision and the corrections above where they differ.
   this ADR (`docs/adr/0046-workspace-inbox-and-activity-log.md:117-119`).
   Worker setup sets "accept automatically" on the worker for the owner's
   fingerprint and nobody else.
-- **Owner and the worker's results (open, needs the person).**
-  `task.finish` stores a note, so by the ADR 0046 correction it is an inbox
-  function, and an allow rule does not pass it (`bus.ts:337-339`). Three
-  ways, to be decided before package 1 (board API):
-  - the owner trusts the worker ("accept automatically" for its fingerprint):
-    results arrive at once, but the worker may then also add tasks and notes
-    on the owner's board without approval;
-  - results wait in the owner's inbox: every finished task needs one accept
-    on the owner; the lease must then end at the queued finish, not at the
-    accept;
-  - an exception to the ADR 0046 rule for `task.finish` of the current claim
-    holder (the note is bounded and the caller holds a valid `claimId`).
+- **Owner and the worker's results (decided 2027-01-01).** `task.finish`
+  stores a note, so by the ADR 0046 correction it would be an inbox function,
+  and an allow rule does not pass inbox functions (`bus.ts:337-339`). The
+  person chose an exception to ADR 0046 for `task.finish` only: it is not
+  marked `inbox` in the manifest, so the allow rule of decision 8 covers it,
+  and its handler accepts only the caller that holds the task's current
+  `claimId` (otherwise rejected, nothing stored). The note is bounded (2,000
+  characters) and carries `origin` from the authenticated caller. Everything
+  else the worker might send (`task.add`, `task.note`, `task.done`,
+  `task.edit`) stays in the owner's inbox; the owner does not trust the
+  worker. Rejected: trusting the worker (it could add tasks and notes without
+  approval) and queuing every result (one accept per task).
 
 ## State of the code (2027-01-01)
 
@@ -277,7 +277,9 @@ These refine the decisions of 2027-01-01; review record
   bundled bays. A separate worker process is a later decision. The setup
   sets mode 600 on an existing `server.env` too (`umask 077` at
   `packages/bridge/src/setup.ts:249` covers only a new file).
-- **Prompt injection stays a risk.** Tasks from the owner's instance include
+- **Prompt injection stays a risk** (the person kept decision 6 on
+  2027-01-01: all tasks whose origin is the owner's instance, not only those
+  the person typed). Tasks from the owner's instance include
   tasks the owner's agents created, possibly from text they read elsewhere.
   `hangar task` prints title and description as a delimited data block with
   the line of ADR 0046; the marker is no protection. The agent runs with the
@@ -330,8 +332,12 @@ PR. Check-in with the person after at most three PRs (after package 3).
 0. **This ADR** accepted, decisions recorded. _Done when:_ merged.
 1. **Board API.** `origin` for every task; revision; `task.edit` and the UI
    edit form; claim only from `open` with `claimId` and revision; `task.renew`
-   with lease, `task.finish`; expired lease opens the task again; renew
-   rejected after edit, reopen, delete. _Done when:_ unit tests per rule,
+   with lease, `task.finish` (not an inbox function, only with the caller's
+   current `claimId`); expired lease opens the task again; renew rejected
+   after edit, reopen, delete. _Done when:_ unit tests per rule (including
+   `task.finish` of an untrusted remote caller runs without the inbox with a
+   valid `claimId` and is rejected with a stale or foreign one, while
+   `task.add` and `task.note` of the same caller are queued),
    board relay integration test green, component and E2E test of the edit
    form (edge-case matrix, axe light/dark).
 2. **`hangar task`** in the CLI: prints the run's task with origin and the
