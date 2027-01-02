@@ -1,7 +1,7 @@
 # ADR 0047 – Workers: Hangar servers that work the person's board
 
 Status: accepted 2027-01-01 (decisions of the person and the second design
-review below; not implemented yet). Proposed 2026-11-16. Builds on [ADR 0046](0046-workspace-inbox-and-activity-log.md)
+review below). Package 1 (board API) implemented 2027-01-02; the others not yet. Proposed 2026-11-16. Builds on [ADR 0046](0046-workspace-inbox-and-activity-log.md)
 (inbox, trust, log), [ADR 0037](0037-board-bay.md) (board over workspaces),
 [ADR 0018](0018-headless-server.md) and [ADR 0041](0041-remote-linux-server.md)
 (server on Linux machines).

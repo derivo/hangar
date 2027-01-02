@@ -1,12 +1,15 @@
-import { readFileSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import bay from './index';
-import { fakeContext } from './test-ctx';
+import { fakeContext, INSTANCE } from './test-ctx';
 import type { Task } from './board';
 
-async function started(dataDir?: string) {
-  const fake = fakeContext(dataDir);
+const LOCAL = { instance: INSTANCE.name, fingerprint: INSTANCE.fingerprint };
+
+async function started(dataDir?: string, instance?: typeof INSTANCE | null) {
+  const fake = fakeContext(dataDir, instance);
   await bay.activate(fake.ctx);
   return fake;
 }
@@ -32,8 +35,10 @@ describe('dev.hangar.board – agents', () => {
     expect(await call('task.list', {}, agent('s2'))).toEqual([task]);
     const claimed = (await call('task.claim', { id: task.id }, agent('s2'))) as Task;
     expect(claimed).toMatchObject({ status: 'doing', sessionId: 's2', sessionName: 'Suche' });
-    // Claiming again is fine for the same session.
-    await call('task.claim', { id: task.id }, agent('s2'));
+    // Only an open task can be claimed, also by the session that holds it (ADR 0047).
+    await expect(call('task.claim', { id: task.id }, agent('s2'))).rejects.toThrow(
+      'Task is claimed already',
+    );
     await call('task.note', { id: task.id, text: 'halb fertig' }, agent('s2'));
     const done = (await call('task.done', { id: task.id, note: 'fertig' }, agent('s2'))) as Task;
     expect(done.status).toBe('done');
@@ -239,9 +244,10 @@ describe('dev.hangar.board – agents of other instances (ADR 0037, Nachtrag)', 
       from,
     )) as Task;
     expect(done.notes.map((n) => n.origin)).toEqual([origin, origin]);
-    // Own agents write without origin; a name-less caller is named by its fingerprint.
+    // Own agents add with this instance as origin, no workspace (ADR 0047); a name-less
+    // caller is named by its fingerprint.
     const own = (await call('task.add', { title: 'B' }, agent('s1'))) as Task;
-    expect(own.origin).toBeUndefined();
+    expect(own.origin).toEqual(LOCAL);
     const plain = (await call('task.add', { project: 'shop', title: 'C' }, remote())) as Task;
     expect(plain.origin?.instance).toBe('SHA256:anna0123456789abcdef');
   });
@@ -278,5 +284,262 @@ describe('dev.hangar.board – agents of other instances (ADR 0037, Nachtrag)', 
     await expect(
       call('task.list', {}, { caller: { kind: 'bay', bayId: 'dev.hangar.agents' } }),
     ).rejects.toThrow('Only callable from an agent session or another instance');
+  });
+});
+
+describe('dev.hangar.board – workers (ADR 0047)', () => {
+  type Claimed = Task & { claimId: string };
+  const add = async (call: Awaited<ReturnType<typeof started>>['call'], title = 'A') =>
+    (await call('task.add', { project: 'shop', title }, agent0())) as Task;
+  const agent0 = () => fakeContext().agent('s1');
+  const worker = () => fakeContext().remote();
+  const claim = async (
+    call: Awaited<ReturnType<typeof started>>['call'],
+    id: string,
+    leaseSeconds?: number,
+  ) =>
+    (await call(
+      'task.claim',
+      { project: 'shop', id, ...(leaseSeconds && { leaseSeconds }) },
+      worker(),
+    )) as Claimed;
+
+  it('gives every task an origin: this instance for the person and own agents', async () => {
+    const { call, invoke, agent } = await started();
+    expect(((await call('task.add', { title: 'A' }, agent('s1'))) as Task).origin).toEqual(LOCAL);
+    expect(((await invoke('add', 'p1', { title: 'B' })) as Task).origin).toEqual(LOCAL);
+    // Without an identity (no workspaces), there is nothing to name.
+    const bare = await started(undefined, null);
+    expect(((await bare.invoke('add', 'p1', { title: 'C' })) as Task).origin).toBeUndefined();
+  });
+
+  it('loads a board stored before revisions and origins, and never hands out claim ids', async () => {
+    const dataDir = mkdtempSync(join(tmpdir(), 'hangar-board-old-'));
+    const old = {
+      id: 't1',
+      projectId: 'p1',
+      title: 'Alt',
+      description: '',
+      status: 'doing',
+      sessionId: 'remote:SHA256:anna0123456789abcdef/',
+      sessionName: 'SHA256:anna01234 (team)',
+      createdBy: null,
+      notes: [],
+      createdAt: '2026-11-04T10:00:00.000Z',
+      updatedAt: '2026-11-04T10:00:00.000Z',
+    };
+    writeFileSync(join(dataDir, 'board.json'), JSON.stringify([old]));
+    const { call, invoke } = await started(dataDir);
+    const [task] = (await call('task.list', { project: 'shop' }, worker())) as Task[];
+    expect(task).toMatchObject({ id: 't1', revision: 0, status: 'doing' });
+    expect(task!.origin).toBeUndefined();
+    // Claimed before claim ids: no renew or finish can match it; the person reopens it.
+    await expect(
+      call('task.renew', { project: 'shop', id: 't1', claimId: 'x', revision: 0 }, worker()),
+    ).rejects.toThrow('Stale claim');
+    await invoke('reopen', 't1');
+    const claimed = await claim(call, 't1');
+    expect(claimed.claimId).toEqual(expect.any(String));
+    expect(claimed.revision).toBe(2);
+    for (const listed of [
+      (await call('task.list', { project: 'shop' }, worker())) as Task[],
+      (await invoke('state')) as Task[],
+    ])
+      expect(listed[0]).not.toHaveProperty('claimId');
+    expect(readFileSync(join(dataDir, 'board.json'), 'utf8')).toContain(claimed.claimId);
+  });
+
+  it('counts the revision on changes of title, description and status, not on notes', async () => {
+    const { call, invoke } = await started();
+    const task = await add(call);
+    expect(task.revision).toBe(0);
+    const claimed = await claim(call, task.id);
+    expect(claimed.revision).toBe(1);
+    const noted = (await call(
+      'task.note',
+      { project: 'shop', id: task.id, text: 'n' },
+      worker(),
+    )) as Task;
+    expect(noted.revision).toBe(1);
+    expect(((await invoke('edit', task.id, { title: 'B' })) as Task).revision).toBe(2);
+  });
+
+  it('renews the lease and finishes once per claim id', async () => {
+    const { call } = await started();
+    const task = await add(call);
+    const { claimId, revision } = await claim(call, task.id, 600);
+    const args = { project: 'shop', id: task.id, claimId, revision };
+    const renewed = (await call('task.renew', args, worker())) as Task;
+    expect(renewed).toMatchObject({ status: 'doing', revision });
+    expect(renewed.leaseUntil).toEqual(expect.any(String));
+    const finish = { ...args, outcome: 'done', note: 'Branch hangar/task-1' };
+    const done = (await call('task.finish', finish, worker())) as Task;
+    expect(done).toMatchObject({ status: 'done' });
+    expect(done.notes.map((n) => [n.text, n.origin?.fingerprint])).toEqual([
+      ['Branch hangar/task-1', 'SHA256:anna0123456789abcdef'],
+    ]);
+    expect(done).not.toHaveProperty('leaseUntil');
+    // A lost answer sent again: the stored result, no second note.
+    const again = (await call('task.finish', finish, worker())) as Task;
+    expect(again.notes).toHaveLength(1);
+    expect(again.status).toBe('done');
+    // The claim is gone: no renew.
+    await expect(call('task.renew', args, worker())).rejects.toThrow('Stale claim');
+  });
+
+  it('answers a late repeat of a finished attempt with its stored result (Codex 2027-01-02)', async () => {
+    const { call } = await started();
+    const task = await add(call);
+    const first = await claim(call, task.id);
+    const finish = {
+      project: 'shop',
+      id: task.id,
+      claimId: first.claimId,
+      revision: first.revision,
+      outcome: 'released',
+      note: 'exit 1',
+    };
+    const released = (await call('task.finish', finish, worker())) as Task;
+    await claim(call, task.id);
+    const late = (await call('task.finish', { ...finish, note: 'spät' }, worker())) as Task;
+    expect(late).toEqual(released);
+    expect(late).not.toHaveProperty('finished');
+    const [stored] = (await call('task.list', { project: 'shop' }, worker())) as Task[];
+    expect(stored).toMatchObject({ status: 'doing', notes: [{ text: 'exit 1' }] });
+  });
+
+  it('releases a task with a note: open again, for the next claim', async () => {
+    const { call } = await started();
+    const task = await add(call);
+    const { claimId, revision } = await claim(call, task.id);
+    const released = (await call(
+      'task.finish',
+      { project: 'shop', id: task.id, claimId, revision, outcome: 'released', note: 'exit 1' },
+      worker(),
+    )) as Task;
+    expect(released).toMatchObject({ status: 'open', notes: [{ text: 'exit 1' }] });
+    expect(released).not.toHaveProperty('sessionId');
+    const next = await claim(call, task.id);
+    expect(next.claimId).not.toBe(claimId);
+  });
+
+  it('rejects renew and finish after an edit, a reopen, a delete or with a foreign claim', async () => {
+    const { call, invoke, agent } = await started();
+    const cases: [string, (id: string) => Promise<unknown>, string][] = [
+      ['edit', (id) => invoke('edit', id, { title: 'Neu', description: '' }), 'Task changed'],
+      ['reopen', (id) => invoke('reopen', id), 'Stale claim'],
+      ['remove', (id) => invoke('remove', id), 'Unknown task'],
+    ];
+    for (const [, change, error] of cases) {
+      const task = await add(call);
+      const { claimId, revision } = await claim(call, task.id);
+      await change(task.id);
+      const args = { project: 'shop', id: task.id, claimId, revision };
+      await expect(call('task.renew', args, worker())).rejects.toThrow(error);
+      await expect(
+        call('task.finish', { ...args, outcome: 'done', note: 'x' }, worker()),
+      ).rejects.toThrow(error);
+    }
+    const task = await add(call);
+    const { claimId, revision } = await claim(call, task.id);
+    const args = { project: 'shop', id: task.id, revision };
+    // A wrong claim id, or the right one from another instance or a local agent.
+    for (const [info, id] of [
+      [worker(), 'other'],
+      [fakeContext().remote(undefined, 'SHA256:bert'), claimId],
+    ] as const)
+      await expect(
+        call('task.finish', { ...args, claimId: id, outcome: 'done' }, info),
+      ).rejects.toThrow(/Stale claim|Task is taken/);
+    await expect(
+      call('task.finish', { id: task.id, claimId, revision, outcome: 'done' }, agent('s1')),
+    ).rejects.toThrow(/Stale claim|Task is taken/);
+    await expect(
+      call('task.renew', { ...args, claimId, revision: revision + 1 }, worker()),
+    ).rejects.toThrow('Task changed');
+    const [stored] = (await call('task.list', { project: 'shop' }, worker())) as Task[];
+    expect(stored).toMatchObject({ status: 'doing', notes: [] });
+  });
+
+  it('opens a task again once its lease ran out', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    try {
+      vi.setSystemTime(new Date('2027-01-02T10:00:00.000Z'));
+      const { call, invoke } = await started();
+      const task = await add(call);
+      const { claimId, revision } = await claim(call, task.id, 120);
+      vi.setSystemTime(new Date('2027-01-02T10:01:30.000Z'));
+      const args = { project: 'shop', id: task.id, claimId, revision };
+      expect(await call('task.renew', args, worker())).toMatchObject({
+        leaseUntil: '2027-01-02T10:03:30.000Z',
+      });
+      // Over at its deadline already (Codex 2027-01-02).
+      vi.setSystemTime(new Date('2027-01-02T10:03:30.000Z'));
+      expect(await invoke('state')).toMatchObject([{ id: task.id, status: 'open' }]);
+      await expect(call('task.renew', args, worker())).rejects.toThrow('Stale claim');
+      // A claim without lease (an agent of today) stays until the person frees it.
+      const kept = await add(call, 'B');
+      await claim(call, kept.id);
+      vi.setSystemTime(new Date('2027-01-03T10:00:00.000Z'));
+      const listed = (await invoke('state')) as Task[];
+      expect(listed.find((t) => t.id === kept.id)?.status).toBe('doing');
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('edits title and description: agents by the rules of task.note, the person by the form', async () => {
+    const { call, invoke, agent } = await started();
+    const task = (await call('task.add', { title: 'A' }, agent('s1'))) as Task;
+    const edited = (await call(
+      'task.edit',
+      { id: task.id, title: ' B ', description: 'neu' },
+      agent('s2'),
+    )) as Task;
+    expect(edited).toMatchObject({ title: 'B', description: 'neu' });
+    expect(
+      await call('task.edit', { id: task.id, description: 'nur das' }, agent('s2')),
+    ).toMatchObject({ title: 'B', description: 'nur das' });
+    await call('task.claim', { id: task.id }, agent('s1'));
+    await expect(call('task.edit', { id: task.id, title: 'C' }, agent('s2'))).rejects.toThrow(
+      'Task is taken by session Login',
+    );
+    for (const args of [
+      { id: task.id, title: '' },
+      { id: task.id, title: 'x'.repeat(201) },
+      { id: task.id, description: 'x'.repeat(4001) },
+      { id: task.id, title: 'A\u001b[31m' },
+    ])
+      await expect(call('task.edit', args, agent('s1'))).rejects.toThrow('Invalid arguments');
+    expect(
+      await invoke('edit', task.id, { title: ' Person ', description: ' Text ' }),
+    ).toMatchObject({ title: 'Person', description: 'Text', status: 'doing' });
+    await expect(invoke('edit', task.id, { title: ' ', description: '' })).rejects.toThrow(
+      'Titel fehlt',
+    );
+    await expect(invoke('edit', task.id, { title: 'x'.repeat(201) })).rejects.toThrow(
+      'Titel zu lang (höchstens 200 Zeichen)',
+    );
+    await expect(
+      invoke('edit', task.id, { title: 'A', description: 'x'.repeat(4001) }),
+    ).rejects.toThrow('Beschreibung zu lang (höchstens 4000 Zeichen)');
+    await expect(invoke('edit', 'nope', { title: 'A' })).rejects.toThrow('Unknown task');
+  });
+
+  it('validates lease, claim id, revision, outcome and note', async () => {
+    const { call } = await started();
+    const task = await add(call);
+    const base = { project: 'shop', id: task.id, claimId: 'c', revision: 0 };
+    for (const [name, args] of [
+      ['task.claim', { project: 'shop', id: task.id, leaseSeconds: 59 }],
+      ['task.claim', { project: 'shop', id: task.id, leaseSeconds: 86401 }],
+      ['task.claim', { project: 'shop', id: task.id, leaseSeconds: 1.5 }],
+      ['task.renew', { ...base, claimId: '' }],
+      ['task.renew', { ...base, revision: -1 }],
+      ['task.finish', { ...base, outcome: 'later' }],
+      ['task.finish', { ...base, outcome: 'done', note: 'x'.repeat(2001) }],
+      ['task.finish', { ...base, outcome: 'done', note: 'a\u001b[31m' }],
+    ] as const)
+      await expect(call(name, args, worker())).rejects.toThrow('Invalid arguments');
   });
 });

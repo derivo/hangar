@@ -6,6 +6,14 @@ All notable changes to this project. Format based on
 
 ## [Unreleased]
 
+### Added
+
+- Board for workers (ADR 0047, package 1): every task carries `origin` (tasks of the person and own agents name this instance, new `ctx.instance` for bays) and a `revision`; `task.claim` takes only open tasks and returns a `claimId`, with an optional lease (`leaseSeconds`) that opens the task again when it runs out; new `task.renew` and `task.finish` (done or released with a note in one call, idempotent per `claimId`, not queued in the inbox but accepted only for the caller's current claim); new `task.edit` (inbox function from other instances) and an edit form on every card. An edit, reopen or delete makes the holder's next renew fail. Boards stored before load with revision 0 and without origin (`docs/reviews/2027-01-02-workers-board-api.md`).
+
+### Changed
+
+- Board: `task.claim` on a task in progress fails also for the session that holds it (`Task is claimed already`); before, it was accepted again.
+
 ## [0.9.8] - 2026-12-30
 
 ### Security

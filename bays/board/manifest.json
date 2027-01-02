@@ -27,7 +27,21 @@
       "name": "task.claim",
       "sensitive": false,
       "openToAgents": true,
-      "description": "Takes an open task for your session (status doing). Fails if another session took it. When your session ends, its tasks become open again. From another instance: name a shared project in project.",
+      "description": "Takes an open task for your session (status doing) and returns it with a claimId for this attempt. Fails if the task is not open, also for the session that holds it. Optional leaseSeconds (60 to 86400): without a renew in that time the task is open again. When your session ends, its tasks become open again. From another instance: name a shared project in project.",
+      "remote": true
+    },
+    {
+      "name": "task.renew",
+      "sensitive": false,
+      "openToAgents": true,
+      "description": "Extends the lease of your attempt (id, claimId and revision from task.claim). Rejected once the task was edited, reopened, deleted or its lease ran out: then stop working on it. From another instance: name a shared project in project.",
+      "remote": true
+    },
+    {
+      "name": "task.finish",
+      "sensitive": false,
+      "openToAgents": true,
+      "description": "Ends your attempt (id, claimId and revision from task.claim) in one step: outcome done or released (open again), with an optional note (at most 2000 characters). A repeat with the same claimId answers again without a second note; a stale claimId or revision is rejected. From another instance: name a shared project in project. Not queued in the person's inbox: it only works for the current claim.",
       "remote": true
     },
     {
@@ -43,6 +57,14 @@
       "sensitive": false,
       "openToAgents": true,
       "description": "Marks a task done, with an optional closing note. Fails if another session took it. From another instance: name a shared project in project. From another instance the call waits in the person's inbox and answers { queued: <id> }, unless they trust your instance (then the real result).",
+      "remote": true,
+      "inbox": true
+    },
+    {
+      "name": "task.edit",
+      "sensitive": false,
+      "openToAgents": true,
+      "description": "Changes title and/or description of a task of your project that no other session took. Editing a claimed task makes its holder's next task.renew fail. From another instance: name a shared project in project. From another instance the call waits in the person's inbox and answers { queued: <id> }, unless they trust your instance (then the real result).",
       "remote": true,
       "inbox": true
     }

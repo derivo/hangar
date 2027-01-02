@@ -170,6 +170,10 @@ export async function startServer(
     // Settings of the server's own settings.json; the desktop does not show them (ADR 0023).
     baySettings: (bayId) => readSettings(settingsFile).baySettings[bayId] ?? {},
     ...(workspaces && { workspaces: (bayId: string) => workspaces.forBay(bayId) }),
+    // The identity other instances know, also for the board's task origin (ADR 0047).
+    ...(workspaces && {
+      instance: { name: workspaces.view().name, fingerprint: workspaces.view().fingerprint },
+    }),
     notify: (bayId, n) => bridge.notify(bayId, n),
     badgeChanged: (bayId, count) => bridge.badge(bayId, count),
     runningChanged: (bayId, count) => {

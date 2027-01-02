@@ -409,6 +409,31 @@ describe('ctx.onBaysStarted (ADR 0049)', () => {
       { uses: [`${other}/ping`], functions: [{ name: 'ping' }] },
     );
 
+  it('names its workspace identity to the bays, for the origin of board tasks (ADR 0047)', async () => {
+    const g = globalThis as { __instance?: unknown };
+    delete g.__instance;
+    const data = mkdtempSync(join(tmpdir(), 'hangar-server-'));
+    const bays = bayRoot(
+      'dev.m.instance',
+      `export default { activate(ctx) { globalThis.__instance = ctx.instance; } };`,
+    );
+    server = await startServer({
+      data,
+      host: '127.0.0.1',
+      port: 0,
+      roots: [],
+      bays: [bays],
+      log: () => {},
+    });
+    const { document } = JSON.parse(
+      readFileSync(join(data, 'workspaces', 'relay-identity.json'), 'utf8'),
+    ) as { document: { name: string } };
+    expect(g.__instance).toEqual({
+      name: document.name,
+      fingerprint: expect.stringMatching(/^[0-9a-f]{64}$/),
+    });
+  });
+
   it('runs after every bay finished activate, so bays that name each other can call', async () => {
     const g = globalThis as {
       __started?: Record<string, Record<string, string>>;

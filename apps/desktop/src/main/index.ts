@@ -269,6 +269,8 @@ async function start(): Promise<void> {
         pickFolder(options, BrowserWindow.getFocusedWindow() ?? host?.window),
       baySettings: (bayId) => readSettings(settingsFile).baySettings[bayId] ?? {},
       ...(ws && { workspaces: (bayId: string) => ws.forBay(bayId) }),
+      // The identity other instances know, also for the board's task origin (ADR 0047).
+      ...(ws && { instance: { name: ws.view().name, fingerprint: ws.view().fingerprint } }),
       secrets,
     },
     core.bus,

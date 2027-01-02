@@ -150,10 +150,43 @@ test('person and agents share the tasks of a project on the board (ADR 0037)', a
 
     const [task] = (await agent('task.list')) as { id: string; title: string }[];
     expect(task!.title).toBe('Login testen');
-    await agent('task.claim', { id: task!.id });
+    const claim = (await agent('task.claim', { id: task!.id })) as {
+      claimId: string;
+      revision: number;
+    };
     const doing = page.getByRole('region', { name: 'In Arbeit' });
     await expect(doing).toContainText('Login testen');
     await expect(doing).toContainText(/in Arbeit bei/);
+
+    // The person edits the claimed task (ADR 0047): one field wrong at a time, then by Enter.
+    await page.getByRole('button', { name: 'Login testen bearbeiten' }).click();
+    const edit = page.getByRole('form', { name: 'Aufgabe bearbeiten' });
+    await expect(edit.getByLabel('Titel')).toBeFocused();
+    await edit.getByLabel('Titel').fill('');
+    await edit.getByRole('button', { name: 'Speichern' }).click();
+    await expect(edit.getByRole('alert')).toHaveText('Titel fehlt');
+    await edit.getByLabel('Titel').fill('   ');
+    await edit.getByLabel('Titel').press('Enter');
+    await expect(edit.getByRole('alert')).toHaveText('Titel fehlt');
+    await edit.getByLabel('Titel').fill('Login testen');
+    await edit.getByLabel('Beschreibung').fill('x'.repeat(4001));
+    await edit.getByRole('button', { name: 'Speichern' }).click();
+    await expect(edit.getByRole('alert')).toHaveText(
+      'Beschreibung zu lang (höchstens 4000 Zeichen)',
+    );
+    await edit.getByLabel('Beschreibung').fill('mit Passwort-Reset');
+    await edit.getByLabel('Titel').fill('Login und Reset testen');
+    await edit.getByLabel('Titel').press('Enter');
+    await expect(edit).toHaveCount(0);
+    await expect(doing).toContainText('Login und Reset testen');
+    await expect(doing).toContainText('mit Passwort-Reset');
+    await expect(
+      page.getByRole('button', { name: 'Login und Reset testen bearbeiten' }),
+    ).toBeFocused();
+    // The holder learns it at its next renew: the attempt is cancelled.
+    await expect(
+      agent('task.renew', { id: task!.id, claimId: claim.claimId, revision: claim.revision }),
+    ).rejects.toThrow('Task changed');
     await agent('task.add', { title: 'Tests ergänzen' });
     await expect(open).toContainText('von Agent');
     await agent('task.done', { id: task!.id, note: 'grün' });
@@ -164,8 +197,8 @@ test('person and agents share the tasks of a project on the board (ADR 0037)', a
       expect(await violations(page)).toEqual([]);
     }
     // Back on open from the board: the agent may take it again.
-    await page.getByRole('button', { name: 'Login testen wieder öffnen' }).click();
-    await expect(open).toContainText('Login testen');
+    await page.getByRole('button', { name: 'Login und Reset testen wieder öffnen' }).click();
+    await expect(open).toContainText('Login und Reset testen');
     expect(readdirSync(tmp)).toEqual([]);
     expect(await dialogs(app)).toEqual([]);
   } finally {

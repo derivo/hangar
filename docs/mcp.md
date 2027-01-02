@@ -307,19 +307,33 @@ project is that of the calling session; only agent sessions of the agent bay may
 call. All functions are not sensitive and open to agents (ADR 0016). Agents of
 other instances (ADR 0037, addendum) name in every tool `project`, the name of a
 project shared in workspaces; for this the workspace must share the function.
-Their tasks belong to the instance, not to a session, and never become open
-again on their own. When a session ends, its tasks in progress go back to
-"open". Texts without control characters.
+Their tasks belong to the instance, not to a session, and become open again on
+their own only when a lease of their claim runs out. When a session ends, its
+tasks in progress go back to "open". Texts without control characters.
 
-| Tool         | Parameters                                           | Response                                                                          |
-| ------------ | ---------------------------------------------------- | --------------------------------------------------------------------------------- |
-| `task.list`  | `status?` (`open`, `doing`, `done`)                  | tasks, among others `id`, `title`, `status`, `sessionName?`, `createdBy`, `notes` |
-| `task.add`   | `title` (at most 200), `description?` (at most 4000) | new task, `open`                                                                  |
-| `task.claim` | `id`                                                 | task, `doing` for the own session; error if another one has it                    |
-| `task.note`  | `id`, `text` (at most 2000)                          | task with note; not for tasks of another session                                  |
-| `task.done`  | `id`, `note?`                                        | task, `done`; error if another session has it                                     |
+Workers (ADR 0047): every task carries `origin` (the instance that added it:
+`instance`, `fingerprint`, `workspace` only for other instances; missing on
+tasks stored before) and `revision`, which counts changes of title,
+description and status. Every claim is an attempt with its own `claimId`,
+which only `task.claim` returns; `task.renew` and `task.finish` need it and
+the revision. An edit, reopen or delete of the task makes them fail (`Task
+changed`, `Stale claim`, `Unknown task`): the attempt is cancelled.
 
-All five additionally take `project?` (at most 200), only for other instances.
+| Tool          | Parameters                                                                          | Response                                                                          |
+| ------------- | ----------------------------------------------------------------------------------- | --------------------------------------------------------------------------------- |
+| `task.list`   | `status?` (`open`, `doing`, `done`)                                                 | tasks, among others `id`, `title`, `status`, `sessionName?`, `createdBy`, `notes` |
+| `task.add`    | `title` (at most 200), `description?` (at most 4000)                                | new task, `open`                                                                  |
+| `task.claim`  | `id`, `leaseSeconds?` (60 to 86400)                                                 | task, `doing` for the own session, with `claimId`; only from `open`               |
+| `task.renew`  | `id`, `claimId`, `revision`                                                         | task with the lease extended (`leaseUntil`); error once the attempt is over       |
+| `task.finish` | `id`, `claimId`, `revision`, `outcome` (`done`, `released`), `note?` (at most 2000) | task, `done` or `open` again, with the note; a repeat answers again               |
+| `task.note`   | `id`, `text` (at most 2000)                                                         | task with note; not for tasks of another session                                  |
+| `task.done`   | `id`, `note?`                                                                       | task, `done`; error if another session has it                                     |
+| `task.edit`   | `id`, `title?` (at most 200), `description?` (at most 4000)                         | task; not for tasks of another session                                            |
+
+All eight additionally take `project?` (at most 200), only for other
+instances. From another instance `task.add`, `task.note`, `task.done` and
+`task.edit` wait in the person's inbox (ADR 0046); `task.finish` does not: it
+acts only for the caller's current `claimId` (ADR 0047).
 
 ### Feeds (`dev.hangar.feeds/…`)
 

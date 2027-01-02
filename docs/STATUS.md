@@ -500,6 +500,22 @@ test:linux-server`) and its setup over SSH (`pnpm test:linux-setup`, ADR
   (`e2e/local-server.spec.ts`). Unit: `host.test.ts` (order, invalid
   inputs, menus), `Sidebar.test.tsx` (dragging, marking, lists separate).
   Not checked: context menu key by keyboard (native menu, E2E replaces it).
+- **Board for workers** (ADR 0047 package 1, 2027-01-02):
+  `bays/board/src/main/index.test.ts` (origin for every task, older board
+  loads, revision, claim only from open, renew, finish once per claim id,
+  release, rejection after edit, reopen, delete and for a foreign claim, lease
+  runs out, `task.edit`, argument checks); `apps/relay/src/board.integration.test.ts`
+  (an untrusted worker claims, renews and finishes without the inbox, a stale
+  or foreign claim id is refused, `task.add`, `task.note`, `task.edit` queued;
+  an edit cancels, a lease runs out); `bays/board/src/ui/App.test.tsx` (edit
+  form matrix, Enter, Esc, double click); `e2e/secrets-board.spec.ts` (edit a
+  claimed task with matrix, the agent's renew then fails), `e2e/a11y.spec.ts`
+  (edit form by keyboard, axe light and dark 0 findings, 200 % zoom),
+  `e2e/chaos.spec.ts` (save five times); `host` `bay-runtime.test.ts` and
+  `apps/server/src/server.test.ts` (`ctx.instance`). Not checked: the worker
+  loop (later packages), the desktop wiring of `ctx.instance` without a local
+  server (only in `index.ts`, no unit test). Review:
+  `docs/reviews/2027-01-02-workers-board-api.md`.
 - **Workspace inbox and activity log** (ADR 0046, 2026-11-16):
   `e2e/inbox.spec.ts`: two Hangars over a local relay; Ben's agent adds a
   task to Anna's shared board: queued, badge "Einstellungen, 1 Hinweis",

@@ -237,6 +237,15 @@ test('passwords and the board: save, add, finish and delete, each pressed five t
     const cards = board.getByRole('listitem').filter({ hasText: 'Einmal' });
     await expect(cards).toHaveCount(1);
     await expect(add.locator('[role=alert]')).toHaveText('');
+    // Saving an edit five times: one change, the form closes (ADR 0047).
+    await board.getByRole('button', { name: 'Einmal bearbeiten' }).click();
+    const edit = board.getByRole('form', { name: 'Aufgabe bearbeiten' });
+    await edit.getByLabel('Beschreibung').fill('fünfmal');
+    await burst(edit.getByRole('button', { name: 'Speichern' }));
+    await expect(edit).toHaveCount(0);
+    await expect(cards).toHaveCount(1);
+    await expect(cards).toContainText('fünfmal');
+    await expect(board.locator('[role=alert]').first()).toHaveText('');
     await burst(board.getByRole('button', { name: 'Einmal erledigt' }));
     await expect(board.getByRole('region', { name: 'Erledigt' })).toContainText('Einmal');
     await burst(board.getByRole('button', { name: 'Einmal löschen' }));

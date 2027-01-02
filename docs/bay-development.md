@@ -142,6 +142,7 @@ Defined in `packages/sdk/src/types.ts`, implemented in
 | `bayId`                                            | Identifier from the manifest                                                                                                            |
 | `dataDir`                                          | own data folder `<userData>/bays/<id>`; is created; the bay manages its state itself                                                    |
 | `hangarVersion`                                    | Version of the running app                                                                                                              |
+| `instance`                                         | This instance in workspaces: `{ name, fingerprint }`; absent without workspaces (ADR 0047)                                              |
 | `locale`                                           | Language of the app (`de`, `en`, in tests also `en-XA`); fixed until the next start, see "Texts and languages"                          |
 | `onLocaleChange(listener)`                         | only on a server: the language follows the most recently connected desktop; `listener` receives the new one                             |
 | `settings.get(key)`, `settings.onChange(listener)` | Value of a setting from the manifest (see "Settings"); `listener` receives `{ key, value }`                                             |

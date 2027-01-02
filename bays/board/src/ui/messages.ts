@@ -13,6 +13,10 @@ const de = {
   openAdd: 'Aufgabe hinzufügen',
   descriptionPlaceholder: 'Beschreibung (optional)',
   create: 'Aufgabe anlegen',
+  editTask: 'Aufgabe bearbeiten',
+  save: 'Speichern',
+  edit: 'Bearbeiten',
+  editLabel: (title: string) => `${title} bearbeiten`,
   cancel: 'Abbrechen',
   titleMissing: 'Titel fehlt',
   columns: { open: 'Offen', doing: 'In Arbeit', done: 'Erledigt' },
@@ -30,7 +34,7 @@ const de = {
   removeLabel: (title: string) => `${title} löschen`,
   confirmRemove: (title: string) => `Aufgabe „${title}“ löschen?`,
   notes: 'Notizen',
-  hint: 'Agents sehen die Aufgaben ihres Projekts über MCP (task.list, task.add, task.claim, task.note, task.done).',
+  hint: 'Agents sehen die Aufgaben ihres Projekts über MCP (task.list, task.add, task.claim, task.note, task.done, task.edit).',
 };
 
 const en: typeof de = {
@@ -45,6 +49,10 @@ const en: typeof de = {
   openAdd: 'Add a task',
   descriptionPlaceholder: 'Description (optional)',
   create: 'Add task',
+  editTask: 'Edit task',
+  save: 'Save',
+  edit: 'Edit',
+  editLabel: (title) => `Edit ${title}`,
   cancel: 'Cancel',
   titleMissing: 'Title missing',
   columns: { open: 'Open', doing: 'In progress', done: 'Done' },
@@ -62,7 +70,7 @@ const en: typeof de = {
   removeLabel: (title) => `Delete ${title}`,
   confirmRemove: (title) => `Delete task “${title}”?`,
   notes: 'Notes',
-  hint: 'Agents see the tasks of their project through MCP (task.list, task.add, task.claim, task.note, task.done).',
+  hint: 'Agents see the tasks of their project through MCP (task.list, task.add, task.claim, task.note, task.done, task.edit).',
 };
 
 export let t = de;

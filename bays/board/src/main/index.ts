@@ -1,7 +1,7 @@
 import { join } from 'node:path';
 import { z } from 'zod';
 import type { BayContext, BayMain, CallInfo } from '@hangar/sdk';
-import { Board, TASK_STATUSES, type Actor } from './board';
+import { Board, TASK_STATUSES, type Actor, type Task } from './board';
 import { messages } from './messages';
 
 const AGENTS = 'dev.hangar.agents';
@@ -16,6 +16,20 @@ const Text = (max: number) =>
 // Agents of another instance name a project the person shared (ADR 0037, Nachtrag).
 const project = z.string().max(200).optional();
 const Id = z.object({ id: z.string().min(1), project });
+// A worker's lease: its time limit plus 10 minutes (ADR 0047), at most a day.
+const Claim = Id.extend({ leaseSeconds: z.number().int().min(60).max(86400).optional() });
+const Attempt = Id.extend({
+  claimId: z.string().min(1).max(100),
+  revision: z.number().int().min(0),
+});
+const Finish = Attempt.extend({
+  outcome: z.enum(['done', 'released']),
+  note: Text(2000).trim().optional(),
+});
+const Edit = Id.extend({
+  title: Text(200).trim().min(1).optional(),
+  description: Text(4000).optional(),
+});
 const List = z.object({ status: z.enum(TASK_STATUSES).optional(), project });
 const Add = z.object({
   title: Text(200).trim().min(1),
@@ -36,13 +50,32 @@ function parse<T extends z.ZodType>(schema: T, args: unknown): z.output<T> {
 
 const schema = (s: z.ZodType) => z.toJSONSchema(s, { io: 'input' }) as Record<string, unknown>;
 
+/** A task as callers and the UI see it: the claim id only goes to its claimer. */
+const view = ({ claimId: _claimId, finished: _finished, ...task }: Task) => task;
+
+/** The person's title and description, checked with messages for people. */
+function checked(
+  t: ReturnType<typeof messages>,
+  { title, description = '' }: { title: string; description?: string },
+) {
+  if (!title.trim()) throw new Error(t.titleMissing);
+  if (title.trim().length > 200) throw new Error(t.titleTooLong);
+  if (description.trim().length > 4000) throw new Error(t.descriptionTooLong);
+  return { title: title.trim(), description: description.trim() };
+}
+
 /** Tasks per project for the person and the agents of the agent bay (ADR 0037). */
 const bay: BayMain = {
   activate(ctx: BayContext) {
     const t = messages(ctx.locale);
     const board = new Board(join(ctx.dataDir, 'board.json'), (tasks) =>
-      ctx.ui.send('state', tasks),
+      ctx.ui.send('state', tasks.map(view)),
     );
+    // Tasks of the person and own agents come from this instance (ADR 0047).
+    const own = ctx.instance && {
+      instance: ctx.instance.name,
+      fingerprint: ctx.instance.fingerprint,
+    };
     /**
      * The calling agent and its project, as the agent bay knows them. An agent of another
      * instance names a shared project; its session id is only a label, its instance is checked.
@@ -102,7 +135,10 @@ const bay: BayMain = {
       async (args, info) => {
         const { status, project } = parse(List, args);
         const { projectId } = await caller(info, project);
-        return board.list(projectId).filter((x) => !status || x.status === status);
+        return board
+          .list(projectId)
+          .filter((x) => !status || x.status === status)
+          .map(view);
       },
       schema(List),
     );
@@ -111,25 +147,58 @@ const bay: BayMain = {
       async (args, info) => {
         const { title, description = '', project } = parse(Add, args);
         const { projectId, actor } = await caller(info, project);
-        return board.add(projectId, title, description, actor);
+        return view(board.add(projectId, title, description, actor, actor.origin ?? own));
       },
       schema(Add),
     );
     ctx.provide(
       'task.claim',
       async (args, info) => {
-        const { id, project } = parse(Id, args);
+        const { id, leaseSeconds, project } = parse(Claim, args);
         const { projectId, actor } = await caller(info, project);
-        return board.claim(await task(id, projectId, actor), actor);
+        const claimed = board.claim(await task(id, projectId, actor), actor, leaseSeconds);
+        return { ...view(claimed), claimId: claimed.claimId };
       },
-      schema(Id),
+      schema(Claim),
+    );
+    ctx.provide(
+      'task.renew',
+      async (args, info) => {
+        const { id, claimId, revision, project } = parse(Attempt, args);
+        const { projectId, actor } = await caller(info, project);
+        return view(board.renew(board.get(id, projectId), claimId, revision, actor));
+      },
+      schema(Attempt),
+    );
+    ctx.provide(
+      'task.finish',
+      async (args, info) => {
+        const { id, claimId, revision, outcome, note, project } = parse(Finish, args);
+        const { projectId, actor } = await caller(info, project);
+        const found = board.get(id, projectId);
+        return view(board.finish(found, claimId, revision, outcome, note || undefined, actor));
+      },
+      schema(Finish),
+    );
+    ctx.provide(
+      'task.edit',
+      async (args, info) => {
+        const { id, title, description, project } = parse(Edit, args);
+        const { projectId, actor } = await caller(info, project);
+        const patch = {
+          ...(title !== undefined && { title }),
+          ...(description !== undefined && { description }),
+        };
+        return view(board.edit(await task(id, projectId, actor), patch, actor));
+      },
+      schema(Edit),
     );
     ctx.provide(
       'task.note',
       async (args, info) => {
         const { id, text, project } = parse(Note, args);
         const { projectId, actor } = await caller(info, project);
-        return board.note(await task(id, projectId, actor), text, actor);
+        return view(board.note(await task(id, projectId, actor), text, actor));
       },
       schema(Note),
     );
@@ -138,7 +207,7 @@ const bay: BayMain = {
       async (args, info) => {
         const { id, note, project } = parse(Done, args);
         const { projectId, actor } = await caller(info, project);
-        return board.done(await task(id, projectId, actor), note || undefined, actor);
+        return view(board.done(await task(id, projectId, actor), note || undefined, actor));
       },
       schema(Done),
     );
@@ -147,18 +216,19 @@ const bay: BayMain = {
     });
 
     const ui = ctx.ui;
-    ui.handle('state', () => board.list());
+    ui.handle('state', () => board.list().map(view));
     // `null` when the agent bay is not there to name the projects.
     ui.handle('projects', () => ctx.call(`${AGENTS}/project.list`).catch(() => null));
     ui.handle('add', (projectId, task) => {
-      const { title, description = '' } = task as { title: string; description?: string };
-      if (!title.trim()) throw new Error(t.titleMissing);
-      if (title.trim().length > 200) throw new Error(t.titleTooLong);
-      if (description.trim().length > 4000) throw new Error(t.descriptionTooLong);
-      return board.add(projectId as string, title.trim(), description.trim(), null);
+      const { title, description } = checked(t, task as { title: string; description?: string });
+      return view(board.add(projectId as string, title, description, null, own));
     });
-    ui.handle('reopen', (id) => board.reopen(board.get(id as string)));
-    ui.handle('done', (id) => board.done(board.get(id as string), undefined));
+    // Editing a claimed task cancels a worker's attempt at its next renew (ADR 0047).
+    ui.handle('edit', (id, task) =>
+      view(board.edit(board.get(id as string), checked(t, task as { title: string }))),
+    );
+    ui.handle('reopen', (id) => view(board.reopen(board.get(id as string))));
+    ui.handle('done', (id) => view(board.done(board.get(id as string), undefined)));
     ui.handle('remove', (id) => board.remove(id as string));
   },
 };
