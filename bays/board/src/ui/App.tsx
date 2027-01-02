@@ -251,7 +251,94 @@ function Column({
   );
 }
 
+/** The card as a form: title and description of the task (ADR 0047). */
+function EditForm({
+  api,
+  task,
+  close,
+}: {
+  api: BoardApi;
+  task: Task;
+  close: (status?: Task['status']) => void;
+}) {
+  const [title, setTitle] = useState(task.title);
+  const [description, setDescription] = useState(task.description);
+  const [error, setError] = useState('');
+  const titleRef = useRef<HTMLInputElement>(null);
+
+  useEffect(() => titleRef.current?.focus(), []);
+
+  const submit = async (e: FormEvent) => {
+    e.preventDefault();
+    if (!title.trim()) return setError(t.titleMissing);
+    try {
+      const saved = await api.edit(task.id, {
+        title: title.trim(),
+        description: description.trim(),
+      });
+      close(saved.status);
+    } catch (err) {
+      setError(messageOf(err));
+    }
+  };
+
+  return (
+    <form
+      className="add"
+      aria-label={t.editTask}
+      onSubmit={(e) => void submit(e)}
+      onKeyDown={(e) => e.key === 'Escape' && close()}
+      noValidate
+    >
+      <input
+        ref={titleRef}
+        aria-label={t.taskTitle}
+        placeholder={t.taskTitle}
+        value={title}
+        onChange={(e) => setTitle(e.target.value)}
+        maxLength={200}
+      />
+      <textarea
+        aria-label={t.description}
+        placeholder={t.descriptionPlaceholder}
+        rows={3}
+        value={description}
+        onChange={(e) => setDescription(e.target.value)}
+      />
+      <p role="alert" className="error">
+        {error}
+      </p>
+      <div className="actions">
+        <button
+          className="button button-primary"
+          type="submit"
+          // Not the second click of a double click (ADR 0028).
+          onClick={(e) => e.detail > 1 && e.preventDefault()}
+        >
+          {t.save}
+        </button>
+        <button className="button button-quiet" type="button" onClick={() => close()}>
+          {t.cancel}
+        </button>
+      </div>
+    </form>
+  );
+}
+
+/**
+ * Card whose edit form closed, with the status it has then: its button gets the focus, also
+ * when the edit opened the task again and it moved to another column.
+ */
+let refocus: { id: string; status: Task['status'] } | undefined;
+
 function Card({ api, act, task }: { api: BoardApi; act: Act; task: Task }) {
+  const [editing, setEditing] = useState(false);
+  const editRef = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    if (editing || refocus?.id !== task.id || refocus.status !== task.status) return;
+    editRef.current?.focus();
+    refocus = undefined;
+  });
   const remove = () => {
     if (window.confirm(t.confirmRemove(task.title))) act(() => api.remove(task.id));
   };
@@ -266,6 +353,20 @@ function Card({ api, act, task }: { api: BoardApi; act: Act; task: Task }) {
       {label}
     </button>
   );
+  if (editing) {
+    return (
+      <li className="card">
+        <EditForm
+          api={api}
+          task={task}
+          close={(status = task.status) => {
+            refocus = { id: task.id, status };
+            setEditing(false);
+          }}
+        />
+      </li>
+    );
+  }
   return (
     <li className="card">
       <h3>{task.title}</h3>
@@ -286,6 +387,15 @@ function Card({ api, act, task }: { api: BoardApi; act: Act; task: Task }) {
         </ul>
       )}
       <div className="actions">
+        <button
+          ref={editRef}
+          className="button"
+          type="button"
+          aria-label={t.editLabel(task.title)}
+          onClick={() => setEditing(true)}
+        >
+          {t.edit}
+        </button>
         {task.status !== 'done' &&
           action(t.finish, t.finishLabel(task.title), () => act(() => api.done(task.id)))}
         {task.status === 'doing' &&

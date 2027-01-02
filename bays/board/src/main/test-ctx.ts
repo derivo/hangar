@@ -17,7 +17,13 @@ export const SESSIONS: Record<string, { projectId: string; project: string; name
   s3: { projectId: 'p2', project: 'blog', name: 'Feed' },
 };
 
-export function fakeContext(dataDir = mkdtempSync(join(tmpdir(), 'hangar-board-'))) {
+/** This instance (ADR 0011). */
+export const INSTANCE = { name: 'anna-mac', fingerprint: 'SHA256:own0123456789abcdef' };
+
+export function fakeContext(
+  dataDir = mkdtempSync(join(tmpdir(), 'hangar-board-')),
+  instance: { name: string; fingerprint: string } | null = INSTANCE,
+) {
   const ended: ((s: { bayId: string; sessionId: string }) => void)[] = [];
   const handlers = new Map<string, (...args: unknown[]) => unknown>();
   const functions = new Map<string, BayFunction>();
@@ -25,6 +31,7 @@ export function fakeContext(dataDir = mkdtempSync(join(tmpdir(), 'hangar-board-'
     bayId: 'dev.hangar.board',
     dataDir,
     hangarVersion: '0.1.0',
+    ...(instance && { instance }),
     locale: 'de',
     provide: vi.fn((name: string, fn: BayFunction) => void functions.set(name, fn)),
     call: vi.fn(async (target: string, args?: unknown): Promise<never> => {

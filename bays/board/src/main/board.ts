@@ -5,13 +5,19 @@ import { dirname } from 'node:path';
 export const TASK_STATUSES = ['open', 'doing', 'done'] as const;
 export type TaskStatus = (typeof TASK_STATUSES)[number];
 
-/** Where text from another instance came from, by the authenticated caller (ADR 0046). */
+/**
+ * Where text came from: another instance by the authenticated caller (ADR 0046), or this
+ * instance, without workspace, for tasks of the person and own agents (ADR 0047).
+ */
 export interface Origin {
   /** Name of the instance in the member list, else its fingerprint. */
   instance: string;
   fingerprint: string;
-  workspace: string;
+  workspace?: string;
 }
+
+/** How a worker's attempt ends (ADR 0047): done, or open again for the next claim. */
+export type Outcome = 'done' | 'released';
 
 export interface TaskNote {
   at: string;
@@ -36,10 +42,19 @@ export interface Task {
   sessionName?: string;
   /** Session name of the agent that added it; `null`: the person. */
   createdBy: string | null;
-  /** Added by another instance. */
+  /** Who added it; missing on tasks stored before ADR 0047, which workers never take. */
   origin?: Origin;
   /** The accepted inbox call that added it; a repeat returns this task (ADR 0046). */
   executionId?: string;
+  /** Counts changes of title, description and status (ADR 0047); 0 on older tasks. */
+  revision: number;
+  /** The current attempt (ADR 0047); only its claimer learns it, from `claim`. */
+  claimId?: string;
+  /** Lease of the current attempt; without one the claim stays until freed. */
+  leaseSeconds?: number;
+  leaseUntil?: string;
+  /** Attempts that ended with their answer, so a repeated `finish` gets it again (ADR 0047). */
+  finished?: { claimId: string; outcome: Outcome; result: Task }[];
   notes: TaskNote[];
   createdAt: string;
   updatedAt: string;
@@ -64,14 +79,23 @@ export class Board {
     private readonly changed: (tasks: Task[]) => void,
     private readonly now = () => new Date().toISOString(),
   ) {
-    this.tasks = existsSync(file) ? (JSON.parse(readFileSync(file, 'utf8')) as Task[]) : [];
+    const stored = existsSync(file) ? (JSON.parse(readFileSync(file, 'utf8')) as Task[]) : [];
+    // Stored before ADR 0047: no revision yet.
+    this.tasks = stored.map((t) => ({ ...t, revision: t.revision ?? 0 }));
   }
 
   list(projectId?: string): Task[] {
+    this.expire();
     return projectId ? this.tasks.filter((t) => t.projectId === projectId) : this.tasks;
   }
 
-  add(projectId: string, title: string, description: string, by: Actor | null): Task {
+  add(
+    projectId: string,
+    title: string,
+    description: string,
+    by: Actor | null,
+    origin = by?.origin,
+  ): Task {
     const repeat = by?.executionId && this.tasks.find((t) => t.executionId === by.executionId);
     if (repeat) return repeat;
     const at = this.now();
@@ -82,8 +106,9 @@ export class Board {
       description,
       status: 'open',
       createdBy: by?.name ?? null,
-      ...(by?.origin && { origin: by.origin }),
+      ...(origin && { origin }),
       ...(by?.executionId && { executionId: by.executionId }),
+      revision: 0,
       notes: [],
       createdAt: at,
       updatedAt: at,
@@ -95,15 +120,73 @@ export class Board {
 
   /** A task of `projectId`, if given; another project's is unknown, so nothing leaks. */
   get(id: string, projectId?: string): Task {
+    this.expire();
     const task = this.tasks.find((t) => t.id === id && (!projectId || t.projectId === projectId));
     if (!task) throw new Error('Unknown task');
     return task;
   }
 
-  claim(task: Task, by: Actor): Task {
+  /** Only from open, also for its last holder: every claim is a new attempt (ADR 0047). */
+  claim(task: Task, by: Actor, leaseSeconds?: number): Task & { claimId: string } {
     if (task.status === 'done') throw new Error('Task is done');
     this.ownable(task, by);
-    return this.update(task, { status: 'doing', sessionId: by.sessionId, sessionName: by.name });
+    if (task.status === 'doing') throw new Error('Task is claimed already');
+    const claimId = randomUUID();
+    this.update(task, {
+      status: 'doing',
+      sessionId: by.sessionId,
+      sessionName: by.name,
+      claimId,
+      ...(leaseSeconds && { leaseSeconds, leaseUntil: this.after(leaseSeconds) }),
+    });
+    return { ...task, claimId };
+  }
+
+  /** Extends the attempt's lease; rejected once the task changed or the claim is gone. */
+  renew(task: Task, claimId: string, revision: number, by: Actor): Task {
+    this.current(task, claimId, revision, by);
+    if (task.leaseSeconds) {
+      task.leaseUntil = this.after(task.leaseSeconds);
+      this.write();
+    }
+    return task;
+  }
+
+  /** Ends the attempt with a note in one step; a repeat of a finished attempt changes nothing. */
+  finish(
+    task: Task,
+    claimId: string,
+    revision: number,
+    outcome: Outcome,
+    note: string | undefined,
+    by: Actor,
+  ): Task {
+    const repeat = task.finished?.find((f) => f.claimId === claimId);
+    if (repeat) return repeat.result;
+    this.current(task, claimId, revision, by);
+    this.apply(task, {
+      status: outcome === 'done' ? 'done' : 'open',
+      ...(outcome === 'released' && { sessionId: undefined }),
+      notes: note ? [...task.notes, this.noteOf(note, by)] : task.notes,
+    });
+    const { finished = [], ...result } = structuredClone(task);
+    task.finished = [...finished, { claimId, outcome, result }];
+    this.write();
+    return result;
+  }
+
+  /**
+   * New title and description; `by` unless the person edits (rules of `note`). Edited by
+   * anyone but its holder, a task in progress is open again: the worker's attempt is
+   * cancelled at its next renew (decided by Dennis 2027-01-02).
+   */
+  edit(task: Task, patch: { title?: string; description?: string }, by?: Actor): Task {
+    if (by) this.ownable(task, by);
+    const reopen = task.status === 'doing' && task.sessionId !== by?.sessionId;
+    return this.update(task, {
+      ...patch,
+      ...(reopen && { status: 'open' as const, sessionId: undefined }),
+    });
   }
 
   note(task: Task, text: string, by: Actor): Task {
@@ -134,6 +217,23 @@ export class Board {
       if (task.status === 'doing' && task.sessionId === sessionId) this.reopen(task);
   }
 
+  /** The caller holds the current attempt of an unchanged task (ADR 0047). */
+  private current(task: Task, claimId: string, revision: number, by: Actor): void {
+    if (task.claimId !== claimId || task.sessionId !== by.sessionId) throw new Error('Stale claim');
+    if (task.revision !== revision) throw new Error('Task changed');
+  }
+
+  private after(seconds: number): string {
+    return new Date(Date.parse(this.now()) + seconds * 1000).toISOString();
+  }
+
+  /** Tasks whose lease ran out are open again: a worker that died holds nothing for long. */
+  private expire(): void {
+    const now = Date.parse(this.now());
+    for (const task of this.tasks)
+      if (task.leaseUntil && Date.parse(task.leaseUntil) <= now) this.reopen(task);
+  }
+
   private noteOf(text: string, by: Actor): TaskNote {
     return {
       at: this.now(),
@@ -156,13 +256,25 @@ export class Board {
   }
 
   private update(task: Task, patch: Partial<Task>): Task {
+    this.apply(task, patch);
+    this.write();
+    return task;
+  }
+
+  private apply(task: Task, patch: Partial<Task>): void {
+    const changes = 'status' in patch || 'title' in patch || 'description' in patch;
     Object.assign(task, patch, { updatedAt: this.now() });
+    if (changes) task.revision++;
     if (task.sessionId === undefined) {
       delete task.sessionId;
       delete task.sessionName;
     }
-    this.write();
-    return task;
+    // Reopened, done or released: the attempt is over.
+    if (task.status !== 'doing') {
+      delete task.claimId;
+      delete task.leaseSeconds;
+      delete task.leaseUntil;
+    }
   }
 
   private write(): void {

@@ -55,6 +55,52 @@ test('shell, settings, agent bay and board have no WCAG 2.2 AA violations in lig
       await board.emulateMedia({ colorScheme });
       expect(await violations(board), `board (${colorScheme})`).toEqual([]);
     }
+    // The edit form (ADR 0047) by keyboard: open, Tab through its fields, an error, Esc.
+    const editButton = board.getByRole('button', { name: 'Login testen bearbeiten' });
+    await editButton.focus();
+    await board.keyboard.press('Enter');
+    const edit = board.getByRole('form', { name: 'Aufgabe bearbeiten' });
+    await expect(edit.getByLabel('Titel')).toBeFocused();
+    await board.keyboard.press('Tab');
+    await expect(edit.getByLabel('Beschreibung')).toBeFocused();
+    await board.keyboard.press('Tab');
+    await expect(edit.getByRole('button', { name: 'Speichern' })).toBeFocused();
+    await board.keyboard.press('Tab');
+    await expect(edit.getByRole('button', { name: 'Abbrechen' })).toBeFocused();
+    await edit.getByLabel('Titel').fill('');
+    await edit.getByLabel('Titel').press('Enter');
+    await expect(edit.getByRole('alert')).toHaveText('Titel fehlt');
+    for (const colorScheme of ['light', 'dark'] as const) {
+      await board.emulateMedia({ colorScheme });
+      expect(await violations(board), `board edit form (${colorScheme})`).toEqual([]);
+    }
+    // At 200 % zoom every field and button of the form stays reachable, no sideways scrolling.
+    const width = await board.evaluate(() => innerWidth);
+    await app.evaluate(({ webContents }) => {
+      for (const wc of webContents.getAllWebContents()) wc.setZoomFactor(2);
+    });
+    await board.waitForFunction((w) => innerWidth <= w / 2 + 1, width);
+    for (const field of [
+      edit.getByLabel('Titel'),
+      edit.getByLabel('Beschreibung'),
+      edit.getByRole('button', { name: 'Speichern' }),
+      edit.getByRole('button', { name: 'Abbrechen' }),
+    ]) {
+      await field.scrollIntoViewIfNeeded();
+      await expect(field).toBeInViewport();
+    }
+    expect(
+      await board.evaluate(
+        () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
+      ),
+      'horizontal overflow in CSS px',
+    ).toBeLessThanOrEqual(0);
+    await app.evaluate(({ webContents }) => {
+      for (const wc of webContents.getAllWebContents()) wc.setZoomFactor(1);
+    });
+    await board.keyboard.press('Escape');
+    await expect(edit).toHaveCount(0);
+    await expect(editButton).toBeFocused();
   } finally {
     await app.close();
   }

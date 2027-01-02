@@ -12,6 +12,7 @@ const task = (id: string, patch: Partial<Task> = {}): Task => ({
   description: '',
   status: 'open',
   createdBy: null,
+  revision: 0,
   notes: [],
   createdAt: '2026-11-04T10:00:00.000Z',
   updatedAt: '2026-11-04T10:00:00.000Z',
@@ -32,6 +33,7 @@ async function setup(tasks: Task[] = [], projects: ProjectRef[] | null = PROJECT
     add: vi.fn(async (projectId: string, x: { title: string; description: string }) =>
       task('new', { projectId, ...x }),
     ),
+    edit: vi.fn(async (id: string, x: { title: string; description: string }) => task(id, x)),
     reopen: vi.fn(async (id: string) => task(id)),
     done: vi.fn(async (id: string) => task(id)),
     remove: vi.fn(async () => {}),
@@ -246,5 +248,113 @@ describe('board UI', () => {
       vi.useRealTimers();
       process.off('unhandledRejection', unhandled);
     }
+  });
+
+  describe('edit form (ADR 0047)', () => {
+    const editForm = () => screen.getByRole('form', { name: 'Aufgabe bearbeiten' });
+    const title = () => within(editForm()).getByLabelText('Titel') as HTMLInputElement;
+    const description = () =>
+      within(editForm()).getByLabelText('Beschreibung') as HTMLTextAreaElement;
+    const save = () => within(editForm()).getByRole('button', { name: 'Speichern' });
+    const openEdit = async (user: ReturnType<typeof userEvent.setup>, name = 'Aufgabe b') =>
+      user.click(await screen.findByRole('button', { name: `${name} bearbeiten` }));
+    const claimed = () => [
+      task('b', { status: 'doing', sessionId: 's1', sessionName: 'Login', description: 'alt' }),
+    ];
+
+    it('opens with the current values, focus on the title, and closes with Esc or Abbrechen', async () => {
+      const { api } = await setup(claimed());
+      const user = userEvent.setup();
+      await openEdit(user);
+      expect(title().value).toBe('Aufgabe b');
+      expect(description().value).toBe('alt');
+      expect(title().getAttribute('maxlength')).toBe('200');
+      expect(document.activeElement).toBe(title());
+      await user.type(title(), 'x{Escape}');
+      expect(screen.queryByRole('form', { name: 'Aufgabe bearbeiten' })).toBeNull();
+      expect(document.activeElement).toBe(
+        screen.getByRole('button', { name: 'Aufgabe b bearbeiten' }),
+      );
+      await openEdit(user);
+      // A closed form forgets what was typed.
+      expect(title().value).toBe('Aufgabe b');
+      await user.click(within(editForm()).getByRole('button', { name: 'Abbrechen' }));
+      expect(screen.queryByRole('form', { name: 'Aufgabe bearbeiten' })).toBeNull();
+      expect(api.edit).not.toHaveBeenCalled();
+    });
+
+    // Matrix: one field wrong at a time, the happy path last.
+    it('says the title is missing, by button and by Enter', async () => {
+      const { api } = await setup(claimed());
+      const user = userEvent.setup();
+      await openEdit(user);
+      await user.clear(title());
+      await user.click(save());
+      expect(within(editForm()).getByRole('alert').textContent).toBe('Titel fehlt');
+      await user.type(title(), '   {Enter}');
+      expect(within(editForm()).getByRole('alert').textContent).toBe('Titel fehlt');
+      expect(api.edit).not.toHaveBeenCalled();
+    });
+
+    it('shows the error of the bay for a too long title or description and keeps the input', async () => {
+      const { api } = await setup(claimed());
+      const bayError = (text: string) =>
+        new Error(`Error invoking remote method 'bay:invoke': Error: ${text}`);
+      api.edit
+        .mockRejectedValueOnce(bayError('Titel zu lang (höchstens 200 Zeichen)'))
+        .mockRejectedValueOnce(bayError('Beschreibung zu lang (höchstens 4000 Zeichen)'));
+      const user = userEvent.setup();
+      await openEdit(user);
+      fireEvent.change(title(), { target: { value: 'x'.repeat(201) } });
+      await user.click(save());
+      expect(within(editForm()).getByRole('alert').textContent).toBe(
+        'Titel zu lang (höchstens 200 Zeichen)',
+      );
+      await user.clear(title());
+      await user.type(title(), 'Kurz');
+      fireEvent.change(description(), { target: { value: 'x'.repeat(4001) } });
+      await user.click(save());
+      expect(within(editForm()).getByRole('alert').textContent).toBe(
+        'Beschreibung zu lang (höchstens 4000 Zeichen)',
+      );
+      expect(title().value).toBe('Kurz');
+    });
+
+    it('saves once for a double click (ADR 0028)', async () => {
+      const { api } = await setup(claimed());
+      await openEdit(userEvent.setup());
+      fireEvent.click(save(), { detail: 1 });
+      fireEvent.click(save(), { detail: 2 });
+      expect(api.edit).toHaveBeenCalledTimes(1);
+    });
+
+    it('keeps the focus on the card when the edit opens the claimed task again', async () => {
+      const { api, push } = await setup(claimed());
+      const user = userEvent.setup();
+      await openEdit(user);
+      await user.type(title(), ' neu{Enter}');
+      expect(api.edit).toHaveBeenCalledTimes(1);
+      // The board answers with the task open again (decided by Dennis 2027-01-02).
+      push([task('b', { title: 'Aufgabe b neu', description: 'alt' })]);
+      const button = within(column('Offen')).getByRole('button', {
+        name: 'Aufgabe b neu bearbeiten',
+      });
+      expect(document.activeElement).toBe(button);
+    });
+
+    it('saves trimmed title and description with Enter, closes and gives the focus back', async () => {
+      const { api } = await setup([task('b', { description: 'alt' })]);
+      const user = userEvent.setup();
+      await openEdit(user);
+      await user.clear(description());
+      await user.type(description(), ' neu ');
+      await user.clear(title());
+      await user.type(title(), ' Suche bauen {Enter}');
+      expect(api.edit).toHaveBeenCalledWith('b', { title: 'Suche bauen', description: 'neu' });
+      expect(screen.queryByRole('form', { name: 'Aufgabe bearbeiten' })).toBeNull();
+      expect(document.activeElement).toBe(
+        screen.getByRole('button', { name: 'Aufgabe b bearbeiten' }),
+      );
+    });
   });
 });

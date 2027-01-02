@@ -14,6 +14,8 @@ export function boardApi(hangar: HangarUiApi) {
     projects: () => hangar.invoke<ProjectRef[] | null>('projects'),
     add: (projectId: string, task: { title: string; description: string }) =>
       hangar.invoke<Task>('add', projectId, task),
+    edit: (id: string, task: { title: string; description: string }) =>
+      hangar.invoke<Task>('edit', id, task),
     reopen: (id: string) => hangar.invoke<Task>('reopen', id),
     done: (id: string) => hangar.invoke<Task>('done', id),
     remove: (id: string) => hangar.invoke<void>('remove', id),

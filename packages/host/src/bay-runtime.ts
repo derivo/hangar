@@ -40,6 +40,8 @@ export interface HostServices {
   workspaces?(bayId: string): BayWorkspaces;
   /** Encryption with the system keychain (host module `secrets`, ADR 0021); only the desktop. */
   secrets?: BaySecrets;
+  /** This instance's identity in workspaces (ADR 0011); absent without workspaces. */
+  instance?: { name: string; fingerprint: string };
   /** Stored values of a bay's settings (`settings.json` `baySettings`, ADR 0023). */
   baySettings(bayId: string): Record<string, SettingValue>;
 }
@@ -192,6 +194,7 @@ export class BayRuntime {
       bayId: id,
       dataDir,
       hangarVersion: services.hangarVersion,
+      ...(services.instance && { instance: services.instance }),
       get locale() {
         return locale();
       },

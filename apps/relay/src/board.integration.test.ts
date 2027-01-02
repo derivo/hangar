@@ -15,8 +15,18 @@ import { startRelay, type Relay } from './relay';
 const OPERATOR = 'operator-token';
 const AGENTS = 'dev.hangar.agents';
 const BOARD = 'dev.hangar.board';
-const TASKS = ['task.list', 'task.add', 'task.claim', 'task.note', 'task.done'];
-const INBOX = ['task.add', 'task.note', 'task.done'];
+const TASKS = [
+  'task.list',
+  'task.add',
+  'task.claim',
+  'task.renew',
+  'task.finish',
+  'task.note',
+  'task.done',
+  'task.edit',
+];
+// `task.finish` is no inbox function: it only acts for the current claim (ADR 0047).
+const INBOX = ['task.add', 'task.note', 'task.done', 'task.edit'];
 let relay: Relay | undefined;
 const cleanup: (() => unknown)[] = [];
 afterEach(async () => {
@@ -99,7 +109,7 @@ async function team(inbox = false) {
   await ben.client.join('team', await anna.client.invite('team'), anna.identity.fingerprint);
   await joined;
   await vi.waitFor(() => expect(ben.client.isMember('team', anna.identity.fingerprint)).toBe(true));
-  return { anna, ben };
+  return { anna, ben, b };
 }
 
 const session = { kind: 'session' as const, bayId: AGENTS, sessionId: 's1' };
@@ -163,5 +173,99 @@ describe('the board for agents of another instance over the relay (ADR 0037, Nac
     await expect(
       anna.bus.call(forged, `${BOARD}/task.add`, { project: 'shop', title: 'x' }),
     ).rejects.toThrow('Access denied');
+  });
+
+  it('lets a worker claim, renew and finish without the inbox, only for its current claim (ADR 0047)', async () => {
+    const { anna, ben, b } = await team(true);
+    anna.shared.push(...TASKS.map((n) => `${BOARD}/${n}`));
+    anna.client.announceAll('team');
+    const id = (name: string) => `${remoteBayId(anna.identity.document, BOARD)}/${name}`;
+    await vi.waitFor(() => expect(ben.bus.list().map((f) => f.id)).toContain(id('task.finish')));
+    const call = (name: string, args: Record<string, unknown>) =>
+      ben.bus.call(session, id(name), { project: 'shop', ...args });
+    type Claimed = { id: string; claimId: string; revision: number; status: string };
+
+    // The person's task carries this instance as origin; Ben is not trusted.
+    const task = (await b.invoke('add', ((await b.invoke('projects')) as { id: string }[])[0]!.id, {
+      title: 'Suche bauen',
+    })) as { id: string };
+    const first = (await call('task.claim', { id: task.id, leaseSeconds: 600 })) as Claimed;
+    expect(first).toMatchObject({ status: 'doing', claimId: expect.any(String) });
+    await expect(call('task.claim', { id: task.id })).rejects.toThrow('Task is claimed already');
+    const attempt = { id: task.id, claimId: first.claimId, revision: first.revision };
+    expect(await call('task.renew', attempt)).toMatchObject({ leaseUntil: expect.any(String) });
+
+    // Released with a note, at once: no inbox entry. The old claim id is stale from then on.
+    expect(
+      await call('task.finish', { ...attempt, outcome: 'released', note: 'exit 1' }),
+    ).toMatchObject({ status: 'open', notes: [{ text: 'exit 1', origin: { instance: 'ben' } }] });
+    await expect(call('task.renew', attempt)).rejects.toThrow('Stale claim');
+    const second = (await call('task.claim', { id: task.id })) as Claimed;
+    const next = { id: task.id, claimId: second.claimId, revision: second.revision };
+    await expect(
+      call('task.finish', { ...next, claimId: 'foreign', outcome: 'done', note: 'x' }),
+    ).rejects.toThrow('Stale claim');
+    // The finished first attempt, sent late again: its stored answer, nothing changes.
+    expect(await call('task.finish', { ...attempt, outcome: 'done', note: 'spät' })).toMatchObject({
+      status: 'open',
+      notes: [{ text: 'exit 1' }],
+    });
+    const done = { ...next, outcome: 'done', note: 'PR #1' };
+    expect(await call('task.finish', done)).toMatchObject({ status: 'done' });
+    // A lost answer, sent again: the same result, no second note.
+    expect(((await call('task.finish', done)) as { notes: unknown[] }).notes).toHaveLength(2);
+    expect(anna.bus.inboxEntries()).toEqual([]);
+
+    // Everything else of the same caller waits in the person's inbox.
+    for (const [name, args] of [
+      ['task.add', { title: 'Mehr' }],
+      ['task.note', { id: task.id, text: 'n' }],
+      ['task.edit', { id: task.id, title: 'Anders' }],
+    ] as const)
+      expect(await call(name, args)).toEqual({ queued: expect.any(String) });
+    expect(anna.bus.inboxEntries().map((e) => e.target)).toEqual(
+      ['task.add', 'task.note', 'task.edit'].map((n) => `${BOARD}/${n}`),
+    );
+  });
+
+  it('gives remote claims a default lease, cancels an attempt the person edits, and opens a task whose lease ran out (ADR 0047)', async () => {
+    const { anna, ben, b } = await team(true);
+    anna.shared.push(...TASKS.map((n) => `${BOARD}/${n}`));
+    anna.client.announceAll('team');
+    const id = (name: string) => `${remoteBayId(anna.identity.document, BOARD)}/${name}`;
+    await vi.waitFor(() => expect(ben.bus.list().map((f) => f.id)).toContain(id('task.renew')));
+    const call = (name: string, args: Record<string, unknown>) =>
+      ben.bus.call(session, id(name), { project: 'shop', ...args });
+    type Claimed = { id: string; claimId: string; revision: number };
+    const [shop] = (await b.invoke('projects')) as { id: string }[];
+
+    const edited = (await b.invoke('add', shop!.id, { title: 'A' })) as { id: string };
+    const before = Date.now();
+    const a = (await call('task.claim', { id: edited.id })) as Claimed & { leaseUntil: string };
+    // No lease named: a remote claim gets 70 minutes (decided by Dennis 2027-01-02).
+    const lease = Date.parse(a.leaseUntil) - before;
+    expect(lease).toBeGreaterThanOrEqual(70 * 60_000);
+    expect(lease).toBeLessThan(71 * 60_000);
+    // The person edits it: open again at once, the worker's renew fails.
+    expect(
+      await b.invoke('edit', edited.id, { title: 'A, anders', description: '' }),
+    ).toMatchObject({ status: 'open' });
+    await expect(
+      call('task.renew', { id: edited.id, claimId: a.claimId, revision: a.revision }),
+    ).rejects.toThrow('Stale claim');
+
+    const leased = (await b.invoke('add', shop!.id, { title: 'B' })) as { id: string };
+    const l = (await call('task.claim', { id: leased.id, leaseSeconds: 60 })) as Claimed;
+    vi.useFakeTimers({ toFake: ['Date'], now: Date.now() + 61_000 });
+    try {
+      expect(await b.invoke('state')).toContainEqual(
+        expect.objectContaining({ id: leased.id, status: 'open' }),
+      );
+    } finally {
+      vi.useRealTimers();
+    }
+    await expect(
+      call('task.renew', { id: leased.id, claimId: l.claimId, revision: l.revision }),
+    ).rejects.toThrow('Stale claim');
   });
 });

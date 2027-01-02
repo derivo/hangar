@@ -155,6 +155,12 @@ export interface BayContext {
   onBaysStarted(listener: () => void | Promise<void>): void;
 
   /**
+   * This instance as other instances know it in workspaces (ADR 0011): name and fingerprint
+   * of its identity. Absent where the host has no workspaces.
+   */
+  readonly instance?: { name: string; fingerprint: string };
+
+  /**
    * Names this bay's agent sessions where Hangar lists them (e.g. permissions in the
    * settings), instead of their id. Return `undefined` for unknown sessions.
    */

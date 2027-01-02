@@ -414,6 +414,17 @@ describe('BayRuntime', () => {
     expect(ctxOf().workspaces).toEqual({ bayId: 'dev.hangar.test' });
   });
 
+  it('names this instance to every bay where the host has workspaces (ADR 0047)', async () => {
+    const main = `module.exports = { activate(c) { globalThis.__instanceCtx = c; } };`;
+    const ctxOf = () => (globalThis as Record<string, unknown>).__instanceCtx as BayContext;
+    await setup(main).runtime.activate();
+    expect(ctxOf().instance).toBeUndefined();
+    const named = setup(main);
+    named.services.instance = { name: 'anna', fingerprint: 'SHA256:anna' };
+    await named.runtime.activate();
+    expect(ctxOf().instance).toEqual({ name: 'anna', fingerprint: 'SHA256:anna' });
+  });
+
   it('gives the keychain only to bays that declare the host module secrets (ADR 0021)', async () => {
     const main = `module.exports = { activate(c) { globalThis.__secretsCtx = c; } };`;
     const ctxOf = () => (globalThis as Record<string, unknown>).__secretsCtx as BayContext;
