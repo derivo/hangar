@@ -328,8 +328,22 @@ describe('board UI', () => {
       expect(api.edit).toHaveBeenCalledTimes(1);
     });
 
+    it('keeps the focus on the card when the edit opens the claimed task again', async () => {
+      const { api, push } = await setup(claimed());
+      const user = userEvent.setup();
+      await openEdit(user);
+      await user.type(title(), ' neu{Enter}');
+      expect(api.edit).toHaveBeenCalledTimes(1);
+      // The board answers with the task open again (decided by Dennis 2027-01-02).
+      push([task('b', { title: 'Aufgabe b neu', description: 'alt' })]);
+      const button = within(column('Offen')).getByRole('button', {
+        name: 'Aufgabe b neu bearbeiten',
+      });
+      expect(document.activeElement).toBe(button);
+    });
+
     it('saves trimmed title and description with Enter, closes and gives the focus back', async () => {
-      const { api } = await setup(claimed());
+      const { api } = await setup([task('b', { description: 'alt' })]);
       const user = userEvent.setup();
       await openEdit(user);
       await user.clear(description());

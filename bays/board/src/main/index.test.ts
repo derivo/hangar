@@ -426,7 +426,8 @@ describe('dev.hangar.board – workers (ADR 0047)', () => {
   it('rejects renew and finish after an edit, a reopen, a delete or with a foreign claim', async () => {
     const { call, invoke, agent } = await started();
     const cases: [string, (id: string) => Promise<unknown>, string][] = [
-      ['edit', (id) => invoke('edit', id, { title: 'Neu', description: '' }), 'Task changed'],
+      // Decided by Dennis 2027-01-02: an edit opens a claimed task again at once.
+      ['edit', (id) => invoke('edit', id, { title: 'Neu', description: '' }), 'Stale claim'],
       ['reopen', (id) => invoke('reopen', id), 'Stale claim'],
       ['remove', (id) => invoke('remove', id), 'Unknown task'],
     ];
@@ -457,8 +458,8 @@ describe('dev.hangar.board – workers (ADR 0047)', () => {
     await expect(
       call('task.renew', { ...args, claimId, revision: revision + 1 }, worker()),
     ).rejects.toThrow('Task changed');
-    const [stored] = (await call('task.list', { project: 'shop' }, worker())) as Task[];
-    expect(stored).toMatchObject({ status: 'doing', notes: [] });
+    const listed = (await call('task.list', { project: 'shop' }, worker())) as Task[];
+    expect(listed.find((t) => t.id === task.id)).toMatchObject({ status: 'doing', notes: [] });
   });
 
   it('opens a task again once its lease ran out', async () => {
@@ -477,12 +478,22 @@ describe('dev.hangar.board – workers (ADR 0047)', () => {
       vi.setSystemTime(new Date('2027-01-02T10:03:30.000Z'));
       expect(await invoke('state')).toMatchObject([{ id: task.id, status: 'open' }]);
       await expect(call('task.renew', args, worker())).rejects.toThrow('Stale claim');
-      // A claim without lease (an agent of today) stays until the person frees it.
+      // A local claim without lease (an agent of today) stays until the person frees it; a
+      // remote one gets 70 minutes (decided by Dennis 2027-01-02).
       const kept = await add(call, 'B');
-      await claim(call, kept.id);
+      await call('task.claim', { id: kept.id }, agent0());
+      const remote = await add(call, 'C');
+      vi.setSystemTime(new Date('2027-01-02T11:00:00.000Z'));
+      expect(await claim(call, remote.id)).toMatchObject({
+        leaseUntil: '2027-01-02T12:10:00.000Z',
+      });
+      vi.setSystemTime(new Date('2027-01-02T12:09:59.000Z'));
+      let listed = (await invoke('state')) as Task[];
+      expect(listed.find((t) => t.id === remote.id)?.status).toBe('doing');
       vi.setSystemTime(new Date('2027-01-03T10:00:00.000Z'));
-      const listed = (await invoke('state')) as Task[];
+      listed = (await invoke('state')) as Task[];
       expect(listed.find((t) => t.id === kept.id)?.status).toBe('doing');
+      expect(listed.find((t) => t.id === remote.id)?.status).toBe('open');
     } finally {
       vi.useRealTimers();
     }
@@ -511,9 +522,19 @@ describe('dev.hangar.board – workers (ADR 0047)', () => {
       { id: task.id, title: 'A\u001b[31m' },
     ])
       await expect(call('task.edit', args, agent('s1'))).rejects.toThrow('Invalid arguments');
-    expect(
-      await invoke('edit', task.id, { title: ' Person ', description: ' Text ' }),
-    ).toMatchObject({ title: 'Person', description: 'Text', status: 'doing' });
+    // The holder edits its own task: it keeps it.
+    expect(await call('task.edit', { id: task.id, title: 'Eigen' }, agent('s1'))).toMatchObject({
+      title: 'Eigen',
+      status: 'doing',
+      sessionId: 's1',
+    });
+    // The person edits a claimed task: open again, claim gone (decided by Dennis 2027-01-02).
+    const reopened = (await invoke('edit', task.id, {
+      title: ' Person ',
+      description: ' Text ',
+    })) as Task;
+    expect(reopened).toMatchObject({ title: 'Person', description: 'Text', status: 'open' });
+    expect(reopened).not.toHaveProperty('sessionId');
     await expect(invoke('edit', task.id, { title: ' ', description: '' })).rejects.toThrow(
       'Titel fehlt',
     );

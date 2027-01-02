@@ -175,10 +175,18 @@ export class Board {
     return result;
   }
 
-  /** New title and description; `by` unless the person edits (rules of `note`). */
+  /**
+   * New title and description; `by` unless the person edits (rules of `note`). Edited by
+   * anyone but its holder, a task in progress is open again: the worker's attempt is
+   * cancelled at its next renew (decided by Dennis 2027-01-02).
+   */
   edit(task: Task, patch: { title?: string; description?: string }, by?: Actor): Task {
     if (by) this.ownable(task, by);
-    return this.update(task, patch);
+    const reopen = task.status === 'doing' && task.sessionId !== by?.sessionId;
+    return this.update(task, {
+      ...patch,
+      ...(reopen && { status: 'open' as const, sessionId: undefined }),
+    });
   }
 
   note(task: Task, text: string, by: Actor): Task {

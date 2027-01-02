@@ -16,7 +16,9 @@ const Text = (max: number) =>
 // Agents of another instance name a project the person shared (ADR 0037, Nachtrag).
 const project = z.string().max(200).optional();
 const Id = z.object({ id: z.string().min(1), project });
-// A worker's lease: its time limit plus 10 minutes (ADR 0047), at most a day.
+// A worker's lease: its time limit plus 10 minutes (ADR 0047), at most a day. Remote claims
+// without one get the default time limit plus 10 minutes (decided by Dennis 2027-01-02).
+const REMOTE_LEASE_SECONDS = 70 * 60;
 const Claim = Id.extend({ leaseSeconds: z.number().int().min(60).max(86400).optional() });
 const Attempt = Id.extend({
   claimId: z.string().min(1).max(100),
@@ -156,7 +158,9 @@ const bay: BayMain = {
       async (args, info) => {
         const { id, leaseSeconds, project } = parse(Claim, args);
         const { projectId, actor } = await caller(info, project);
-        const claimed = board.claim(await task(id, projectId, actor), actor, leaseSeconds);
+        const lease =
+          leaseSeconds ?? (info.caller.kind === 'remote' ? REMOTE_LEASE_SECONDS : undefined);
+        const claimed = board.claim(await task(id, projectId, actor), actor, lease);
         return { ...view(claimed), claimId: claimed.claimId };
       },
       schema(Claim),
@@ -223,7 +227,7 @@ const bay: BayMain = {
       const { title, description } = checked(t, task as { title: string; description?: string });
       return view(board.add(projectId as string, title, description, null, own));
     });
-    // Editing a claimed task cancels a worker's attempt at its next renew (ADR 0047).
+    // Editing a claimed task opens it again; the worker's next renew fails (ADR 0047).
     ui.handle('edit', (id, task) =>
       view(board.edit(board.get(id as string), checked(t, task as { title: string }))),
     );

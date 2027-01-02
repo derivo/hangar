@@ -35,7 +35,26 @@ synchronous), no path around the inbox for `task.add`, `task.note`,
 `task.done`, `task.edit`, and no leak of `claimId` (list, UI state and events
 go through `view`).
 
-## Readings of the ADR, open for the person to confirm
+## Decided by Dennis 2027-01-02
+
+The open points below and finding 3 went to the person; recorded in ADR 0047,
+"Decided by Dennis (2027-01-02, package 1)":
+
+1. Finding 3: tasks without a workspace identity keep no origin, no back-fill.
+2. An edit by anyone but the holder opens a claimed task again at once (was:
+   keeps the claim). Tests: `index.test.ts` "rejects renew and finish after an
+   edit…" (now `Stale claim`) and "edits title and description…" (person's
+   edit reopens, holder's keeps); relay test "gives remote claims a default
+   lease, cancels an attempt the person edits…"; `App.test.tsx` "keeps the
+   focus on the card when the edit opens the claimed task again";
+   `e2e/secrets-board.spec.ts`.
+3. Remote claims without `leaseSeconds` get 70 minutes; local ones keep no
+   lease. Tests: `index.test.ts` "opens a task again once its lease ran out",
+   the relay test above.
+4. No `task.release`; the outdated mention in the ADR's first corrections is
+   removed.
+
+## Readings of the ADR before the decisions
 
 - No `task.release` function: the ADR's Consequences fold it into
   `task.finish` with `outcome: "released"`.
@@ -48,3 +67,5 @@ go through `view`).
 - An edit keeps the claim and changes the revision (the ADR names "revision
   changed" next to "claim gone"); the task stays in progress until its lease
   runs out or the person reopens it.
+
+Second Codex pass (codex-cli 0.180.0) on the delta of these decisions: no finding.

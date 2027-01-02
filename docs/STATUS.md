@@ -504,12 +504,13 @@ test:linux-server`) and its setup over SSH (`pnpm test:linux-setup`, ADR
   `bays/board/src/main/index.test.ts` (origin for every task, older board
   loads, revision, claim only from open, renew, finish once per claim id,
   release, rejection after edit, reopen, delete and for a foreign claim, lease
-  runs out, `task.edit`, argument checks); `apps/relay/src/board.integration.test.ts`
+  runs out, default lease of 70 minutes for remote claims, an edit reopens a
+  claimed task, `task.edit`, argument checks); `apps/relay/src/board.integration.test.ts`
   (an untrusted worker claims, renews and finishes without the inbox, a stale
   or foreign claim id is refused, `task.add`, `task.note`, `task.edit` queued;
-  an edit cancels, a lease runs out); `bays/board/src/ui/App.test.tsx` (edit
-  form matrix, Enter, Esc, double click); `e2e/secrets-board.spec.ts` (edit a
-  claimed task with matrix, the agent's renew then fails), `e2e/a11y.spec.ts`
+  default lease, an edit reopens and cancels, a lease runs out); `bays/board/src/ui/App.test.tsx` (edit
+  form matrix, Enter, Esc, double click, focus after the card moved); `e2e/secrets-board.spec.ts` (edit a
+  claimed task with matrix: open again, the agent's renew then fails), `e2e/a11y.spec.ts`
   (edit form by keyboard, axe light and dark 0 findings, 200 % zoom),
   `e2e/chaos.spec.ts` (save five times); `host` `bay-runtime.test.ts` and
   `apps/server/src/server.test.ts` (`ctx.instance`). Not checked: the worker

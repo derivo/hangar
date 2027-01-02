@@ -66,13 +66,16 @@ session X`, `Stale claim`, `Task changed`.
   changes of title, description and status, not notes or renews. A claim is
   an attempt with a `claimId`; `renew` and `finish` check claim id, holder and
   revision (`Stale claim`, `Task changed`). A lease runs out lazily: every
-  `list`/`get` first opens tasks whose `leaseUntil` is reached; a claim without
-  `leaseSeconds` (agents of today) never runs out. `finish` stores claim id and answer
+  `list`/`get` first opens tasks whose `leaseUntil` is reached. A remote claim
+  without `leaseSeconds` gets 70 minutes; a local one without it never runs out
+  (decided by Dennis 2027-01-02). `finish` stores claim id and answer
   in `finished`; a repeat gets that answer again, without a second note.
   There is no `task.release`: `finish` with `released` does it (ADR 0047,
-  Consequences). An edit keeps the claim but changes the revision, so the
-  worker's attempt fails at its next renew and the task stays in progress until
-  the lease runs out or the person reopens it.
+  Consequences). An edit by anyone but the holder (the person in the UI) opens
+  a task in progress again and drops the claim, so the worker's next renew
+  fails (`Stale claim`); the holder's own edit keeps it. Tasks added without
+  `ctx.instance` stay without origin, no back-fill (decided by Dennis
+  2027-01-02).
 - `task.finish` is not an inbox function although it writes a note (ADR 0047,
   "Trust in both directions"): it only works for the caller holding the current
   `claimId`.

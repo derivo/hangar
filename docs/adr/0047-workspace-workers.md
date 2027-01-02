@@ -85,7 +85,7 @@ These override the decision above where they differ.
 
 - **Claim per attempt.** `task.claim` changes a task only from `open` (also for
   the same holder) and returns a `claimId` together with the task's revision.
-  `task.renew`, `task.release` and the new `task.finish` require both; a stale
+  `task.renew` and the new `task.finish` require both; a stale
   `claimId` or revision is rejected. Two slots of one worker therefore never run
   the same task, and a late message of an expired attempt changes nothing.
 - **One atomic result call.** `task.finish({ claimId, outcome: "done" |
@@ -285,6 +285,27 @@ These refine the decisions of 2027-01-01; review record
   the line of ADR 0046; the marker is no protection. The agent runs with the
   rights of the server user in the project; the Git token is kept out of its
   environment (decision 2), the agent's own key is not.
+
+## Decided by Dennis (2027-01-02, package 1)
+
+Open questions of the board API (PR #108); these override the sections above
+where they differ.
+
+1. **No origin without an identity.** Tasks added while the instance has no
+   workspace identity (no workspaces, e.g. relay keys that cannot be
+   decrypted) carry no `origin` and are never worker work. No back-fill: the
+   board cannot tell them from tasks stored before this ADR.
+2. **An edit reopens a claimed task at once.** When the person (or anyone but
+   the holder) edits a task in progress, it is open again and the claim is
+   gone; the worker's next `task.renew` is rejected (`Stale claim`). The holder
+   editing its own task keeps it.
+3. **Default lease for remote claims.** A claim from another instance without
+   `leaseSeconds` gets 70 minutes (the default time limit of 60 minutes plus
+   10). Local claims without `leaseSeconds` keep no lease (ADR 0037: the end
+   of the session frees them).
+4. **No `task.release`.** Releasing is `task.finish` with `outcome:
+"released"`; the first draft's `task.release` in the loop above is
+   replaced by it.
 
 ## Alternatives
 

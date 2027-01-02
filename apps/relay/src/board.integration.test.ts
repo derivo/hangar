@@ -228,7 +228,7 @@ describe('the board for agents of another instance over the relay (ADR 0037, Nac
     );
   });
 
-  it('cancels an attempt the person edits, and opens a task whose lease ran out (ADR 0047)', async () => {
+  it('gives remote claims a default lease, cancels an attempt the person edits, and opens a task whose lease ran out (ADR 0047)', async () => {
     const { anna, ben, b } = await team(true);
     anna.shared.push(...TASKS.map((n) => `${BOARD}/${n}`));
     anna.client.announceAll('team');
@@ -240,11 +240,19 @@ describe('the board for agents of another instance over the relay (ADR 0037, Nac
     const [shop] = (await b.invoke('projects')) as { id: string }[];
 
     const edited = (await b.invoke('add', shop!.id, { title: 'A' })) as { id: string };
-    const a = (await call('task.claim', { id: edited.id })) as Claimed;
-    await b.invoke('edit', edited.id, { title: 'A, anders', description: '' });
+    const before = Date.now();
+    const a = (await call('task.claim', { id: edited.id })) as Claimed & { leaseUntil: string };
+    // No lease named: a remote claim gets 70 minutes (decided by Dennis 2027-01-02).
+    const lease = Date.parse(a.leaseUntil) - before;
+    expect(lease).toBeGreaterThanOrEqual(70 * 60_000);
+    expect(lease).toBeLessThan(71 * 60_000);
+    // The person edits it: open again at once, the worker's renew fails.
+    expect(
+      await b.invoke('edit', edited.id, { title: 'A, anders', description: '' }),
+    ).toMatchObject({ status: 'open' });
     await expect(
       call('task.renew', { id: edited.id, claimId: a.claimId, revision: a.revision }),
-    ).rejects.toThrow('Task changed');
+    ).rejects.toThrow('Stale claim');
 
     const leased = (await b.invoke('add', shop!.id, { title: 'B' })) as { id: string };
     const l = (await call('task.claim', { id: leased.id, leaseSeconds: 60 })) as Claimed;

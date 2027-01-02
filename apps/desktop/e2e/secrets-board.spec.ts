@@ -178,15 +178,18 @@ test('person and agents share the tasks of a project on the board (ADR 0037)', a
     await edit.getByLabel('Titel').fill('Login und Reset testen');
     await edit.getByLabel('Titel').press('Enter');
     await expect(edit).toHaveCount(0);
-    await expect(doing).toContainText('Login und Reset testen');
-    await expect(doing).toContainText('mit Passwort-Reset');
+    // Edited while claimed, it is open again (decided by Dennis 2027-01-02).
+    await expect(open).toContainText('Login und Reset testen');
+    await expect(open).toContainText('mit Passwort-Reset');
+    await expect(doing).not.toContainText('Login und Reset testen');
     await expect(
       page.getByRole('button', { name: 'Login und Reset testen bearbeiten' }),
     ).toBeFocused();
     // The holder learns it at its next renew: the attempt is cancelled.
     await expect(
       agent('task.renew', { id: task!.id, claimId: claim.claimId, revision: claim.revision }),
-    ).rejects.toThrow('Task changed');
+    ).rejects.toThrow('Stale claim');
+    await agent('task.claim', { id: task!.id });
     await agent('task.add', { title: 'Tests ergänzen' });
     await expect(open).toContainText('von Agent');
     await agent('task.done', { id: task!.id, note: 'grün' });

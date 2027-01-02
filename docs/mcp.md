@@ -316,8 +316,11 @@ Workers (ADR 0047): every task carries `origin` (the instance that added it:
 tasks stored before) and `revision`, which counts changes of title,
 description and status. Every claim is an attempt with its own `claimId`,
 which only `task.claim` returns; `task.renew` and `task.finish` need it and
-the revision. An edit, reopen or delete of the task makes them fail (`Task
-changed`, `Stale claim`, `Unknown task`): the attempt is cancelled.
+the revision. A reopen, an edit by anyone but the holder (which opens the task
+again) or a delete makes them fail (`Stale claim`, `Unknown task`; a wrong
+revision `Task changed`): the attempt is cancelled. A claim from another
+instance without `leaseSeconds` gets a lease of 70 minutes; a local one without
+it keeps no lease.
 
 | Tool          | Parameters                                                                          | Response                                                                          |
 | ------------- | ----------------------------------------------------------------------------------- | --------------------------------------------------------------------------------- |

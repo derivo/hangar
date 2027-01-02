@@ -252,7 +252,15 @@ function Column({
 }
 
 /** The card as a form: title and description of the task (ADR 0047). */
-function EditForm({ api, task, close }: { api: BoardApi; task: Task; close: () => void }) {
+function EditForm({
+  api,
+  task,
+  close,
+}: {
+  api: BoardApi;
+  task: Task;
+  close: (status?: Task['status']) => void;
+}) {
   const [title, setTitle] = useState(task.title);
   const [description, setDescription] = useState(task.description);
   const [error, setError] = useState('');
@@ -264,8 +272,11 @@ function EditForm({ api, task, close }: { api: BoardApi; task: Task; close: () =
     e.preventDefault();
     if (!title.trim()) return setError(t.titleMissing);
     try {
-      await api.edit(task.id, { title: title.trim(), description: description.trim() });
-      close();
+      const saved = await api.edit(task.id, {
+        title: title.trim(),
+        description: description.trim(),
+      });
+      close(saved.status);
     } catch (err) {
       setError(messageOf(err));
     }
@@ -306,7 +317,7 @@ function EditForm({ api, task, close }: { api: BoardApi; task: Task; close: () =
         >
           {t.save}
         </button>
-        <button className="button button-quiet" type="button" onClick={close}>
+        <button className="button button-quiet" type="button" onClick={() => close()}>
           {t.cancel}
         </button>
       </div>
@@ -314,13 +325,20 @@ function EditForm({ api, task, close }: { api: BoardApi; task: Task; close: () =
   );
 }
 
+/**
+ * Card whose edit form closed, with the status it has then: its button gets the focus, also
+ * when the edit opened the task again and it moved to another column.
+ */
+let refocus: { id: string; status: Task['status'] } | undefined;
+
 function Card({ api, act, task }: { api: BoardApi; act: Act; task: Task }) {
   const [editing, setEditing] = useState(false);
   const editRef = useRef<HTMLButtonElement>(null);
-  const refocus = useRef(false);
   useEffect(() => {
-    if (!editing && refocus.current) editRef.current?.focus();
-  }, [editing]);
+    if (editing || refocus?.id !== task.id || refocus.status !== task.status) return;
+    editRef.current?.focus();
+    refocus = undefined;
+  });
   const remove = () => {
     if (window.confirm(t.confirmRemove(task.title))) act(() => api.remove(task.id));
   };
@@ -341,8 +359,8 @@ function Card({ api, act, task }: { api: BoardApi; act: Act; task: Task }) {
         <EditForm
           api={api}
           task={task}
-          close={() => {
-            refocus.current = true;
+          close={(status = task.status) => {
+            refocus = { id: task.id, status };
             setEditing(false);
           }}
         />
