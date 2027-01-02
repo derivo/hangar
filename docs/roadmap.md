@@ -646,12 +646,14 @@ the person accepts it or trusts the sender; every remote call shows in a local
 activity log. Built; open: a `hangar-server` option to trust a member at join
 (with ADR 0047). Next: the first real test with two people over a public relay.
 
-## Workers on virtual machines (ADR 0047, proposed)
+## Workers on virtual machines (ADR 0047, accepted 2027-01-01)
 
 **Goal:** Hangar servers on Linux machines work the tasks of the owner's board:
-claim with a lease, run the agent in a worktree per task, push a branch, note
-and complete; robust against restarts, lost connections, cancellation and usage
-limits. Requires ADR 0046. Steps and acceptance in the ADR.
+claim with a lease, run the agent in a worktree per task, push a branch and
+open a pull request, then finish the task; robust against restarts, lost
+connections, cancellation and usage limits. Requires ADR 0046 (done).
+Decisions of 2027-01-01, the state of the code and the PR packages with
+acceptance criteria: [ADR 0047](adr/0047-workspace-workers.md). Not built yet.
 
 ## Proxy bay
 
